@@ -177,7 +177,8 @@ def create_and_query_agent():
         project=SINGLETON.GOOGLE_CLOUD_PROJECT,
         location=SINGLETON.GOOGLE_CLOUD_LOCATION,
         safety_settings=SINGLETON.SAFETY_SETTINGS,
-        thinking_budget=-1,
+        thinking_budget=SINGLETON.THINKING_BUDGET,
+        thinking_level=SINGLETON.THINKING_LEVEL,
         include_thoughts=SINGLETON.SHOW_MODEL_THINKING,
     )
 

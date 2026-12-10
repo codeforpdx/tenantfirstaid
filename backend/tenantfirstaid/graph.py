@@ -71,6 +71,7 @@ def _get_llm() -> ChatGoogleGenerativeAI:
                 top_p=SINGLETON.TOP_P,
                 seed=0,
                 thinking_budget=SINGLETON.THINKING_BUDGET,
+                thinking_level=SINGLETON.THINKING_LEVEL,
                 include_thoughts=SINGLETON.SHOW_MODEL_THINKING,
             )
         return _llm

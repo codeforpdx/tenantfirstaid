@@ -30,7 +30,7 @@ provide them differs between local development and Cloud deployment.
 
 | Variable | Required | Example | Description |
 |---|---|---|---|
-| `MODEL_NAME` | yes | `gemini-2.5-pro` | Gemini model name |
+| `MODEL_NAME` | yes | `gemini-4-hydrogen` | Gemini model name |
 | `GOOGLE_CLOUD_PROJECT` | yes | `tenantfirstaid` | GCP project ID |
 | `GOOGLE_CLOUD_LOCATION` | yes | `global` | Vertex AI location |
 | `GOOGLE_APPLICATION_CREDENTIALS` | yes | *(see below)* | GCP credentials — file path locally, inline JSON in Cloud |
@@ -75,7 +75,7 @@ exposing it in the deployment settings (which are viewable by all workspace memb
 
    | Key | Value |
    |---|---|
-   | `MODEL_NAME` | `gemini-2.5-pro` |
+   | `MODEL_NAME` | `gemini-4-hydrogen` |
    | `GOOGLE_CLOUD_PROJECT` | `tenantfirstaid` |
    | `GOOGLE_CLOUD_LOCATION` | `global` |
    | `VERTEX_AI_DATASTORE_LAWS` | `city-state-law-data-2025-edition_...` |
