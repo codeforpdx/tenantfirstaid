@@ -2,7 +2,7 @@
 
 ## Overview
 
-Tenant First Aid is a chatbot application that provides legal information related to housing and eviction in Oregon. The system uses a Retrieval-Augmented Generation (RAG) architecture to provide accurate, contextual responses based on Oregon housing law documents.  The LangChain framework is used to abstract models and agents.
+Tenant First Aid is a chatbot application that provides legal information related to housing and eviction in Oregon. The system uses a Retrieval-Augmented Generation (RAG) architecture to provide accurate, contextual responses based on Oregon housing law documents. The LangChain framework is used to abstract models and agents.
 
 The application follows a modern web architecture with a Flask-based Python backend serving a React frontend, deployed on Digital Ocean infrastructure.
 
@@ -77,6 +77,10 @@ reading paths (new reader, backend contributor, corpus operator):
 
 The frontend is a modern React application built with TypeScript and Vite. It provides a clean, accessible chat interface for users to interact with the legal advice chatbot.
 
+**Client-Side Message Persistence:** `useMessages` accepts an optional `storageKey`. Chat and letter pages supply one only on devices marked private (`usePrivateStorageKey`), because browsers restore a closed tab's `sessionStorage` on reopen; public devices keep messages in memory only. When given, the hook restores messages from `sessionStorage` and persists completed conversation history so it survives refresh. The persistence effect skips writes while the persistable message subset is unchanged, so incomplete streaming updates do not re-serialize or rewrite unchanged history. A chat reply that ends without `end_of_stream` but with visible text is still saved; a cut-off letter is not, so a refresh generates it again. On restore, a trailing unanswered user question receives a UI-only interruption notice (chat and letter), excluded from storage and backend history. On letter restore, a completed letter (the reply to the prompt) suppresses regeneration and the generation dialog; without one, only the prompt is kept and the letter is generated again. A restored letter is also regenerated when the current issue description is non-empty and the prompt built from it differs from the stored one. Chat keeps one conversation per tab (`chat_messages`) that continues across location changes; letter keys include jurisdiction and referring org (`letter_messages:<jurisdiction>,<org>`), and the letter page remounts when its key changes, which aborts in-flight requests. Clear also aborts them and removes all stored chat and letter history, like the page reload it replaced.
+
+**Device Privacy:** Every tab starts as a public device; there is no prompt. `devicePrivacy.ts` keeps the type in `sessionStorage` and re-renders its users when it changes (`useDevicePrivacy`). `DevicePrivacyGuard` stays mounted at the root. On public devices, five minutes without user activity on a chat or letter page, or on any page while an issue description is filled in, opens a 120-second warning, which keeps running across route navigation once started. The deadline counts from the last activity, so a tab that wakes from sleep past it is cleared at once, even if input or Cancel arrives before the timer. No idle clearing runs on private devices. If the warning expires, the guard clears the origin's `sessionStorage` (it is per-origin, so other sites are unaffected), then attempts to close the page and redirects to the home page when the browser blocks scripted closing. `DeviceTypeControl` in the message window shows the type and switches it, and is disabled while a reply streams. Switching to private keeps the current conversation and starts saving it. Switching to public asks for confirmation (`Modal`), then clears all of the origin's `sessionStorage` and reloads, so a later user can't switch back to reveal an earlier conversation.
+
 ### Directory/File Structure
 
 ```
@@ -95,7 +99,7 @@ frontend/
 │   │   └── HousingContext.tsx      # Housing context for chat/letter generation
 │   ├── hooks/                      # Custom React hooks
 │   │   ├── useIsMobile.tsx         # Checking mobile state
-│   │   ├── useMessages.tsx         # Message handling logic
+│   │   ├── useMessages.tsx         # Message handling + persistence logic
 │   │   ├── useHousingContext.tsx   # Custom hook for housing context
 │   │   └── useLetterContent.tsx    # State management for letter generation
 │   ├── generated/                  # Auto-generated frontend data (gitignored)
@@ -135,6 +139,9 @@ frontend/
 │   │   │   │   └── NavbarMenuButton.tsx # Navigation component
 │   │   │   ├── BackLink.tsx        # Navigation component
 │   │   │   ├── BeaverIcon.tsx      # Oregon-themed icon
+│   │   │   ├── DevicePrivacyGuard.tsx # Idle session clearing on public devices
+│   │   │   ├── DeviceTypeControl.tsx # Shows and switches the device type
+│   │   │   ├── Modal.tsx # Native modal dialog used by the idle warning and device switch
 │   │   │   ├── DisclaimerLayout.tsx  # Layout for disclaimer components
 │   │   │   ├── FeatureSnippet.tsx  # Features and references component
 │   │   │   ├── FeaturesPanel.tsx   # Collapsible Features sidebar
@@ -147,12 +154,17 @@ frontend/
 │   │   └── utils/
 │   │       ├── buildLocationPrefix.ts # Helper function for location prefix
 │   │       ├── scrolling.ts        # Helper function for window scrolling
-│   │       └── formatLocation.ts   # Formats OregonCity/UsaState into a display string (e.g. "Portland, OR")
+│   │       ├── devicePrivacy.ts    # Device type store and hooks
+│   │       ├── formatLocation.ts   # Formats OregonCity/UsaState into a display string (e.g. "Portland, OR")
+│   │       ├── reloadPage.ts       # Wrapper around window.location.reload()
+│   │       └── storage.ts          # Error-safe sessionStorage read/write/remove helpers
 │   └── tests/                     # Testing suite
 │   │   ├── components/            # Component testing
 │   │   │   ├── About.test.tsx     # About component testing
 │   │   │   ├── FeaturesPanel.test.tsx # FeaturesPanel toggle testing
 │   │   │   ├── ChatDisclaimer.test.tsx # ChatDisclaimer component testing
+│   │   │   ├── DevicePrivacyGuard.test.tsx # DevicePrivacyGuard component testing
+│   │   │   ├── DeviceTypeControl.test.tsx # DeviceTypeControl component testing
 │   │   │   ├── HousingContext.test.tsx # HousingContext component testing
 │   │   │   ├── InitializationForm.test.tsx # InitializationForm component testing
 │   │   │   ├── Letter.test.tsx    # Letter component testing
@@ -160,6 +172,7 @@ frontend/
 │   │   │   ├── LoadingPage.test.tsx # LoadingPage component testing
 │   │   │   ├── MessageContainer.test.tsx # MessageContainer component testing
 │   │   │   ├── MessageContent.test.tsx # MessageContent component testing
+│   │   │   ├── MessagePersistence.test.tsx # Chat message sessionStorage persistence testing
 │   │   │   ├── MessageWindow.test.tsx # MessageWindow component testing
 │   │   │   ├── PageLayout.test.tsx # PageLayout component testing
 │   │   │   └── PageSection.test.tsx # PageSection component testing

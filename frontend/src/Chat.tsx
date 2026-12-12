@@ -1,5 +1,6 @@
 import MessageWindow from "./pages/Chat/components/MessageWindow";
-import useMessages from "./hooks/useMessages";
+import useMessages, { CHAT_MESSAGES_STORAGE_KEY } from "./hooks/useMessages";
+import { usePrivateStorageKey } from "./shared/utils/devicePrivacy";
 import useSyncJurisdiction from "./hooks/useSyncJurisdiction";
 import { useLetterContent } from "./hooks/useLetterContent";
 import ChatDisclaimer from "./pages/Chat/components/ChatDisclaimer";
@@ -41,7 +42,9 @@ export default function Chat() {
 
 function ChatView() {
   useSyncJurisdiction();
-  const { addMessage, messages, setMessages } = useMessages();
+  const { addMessage, messages, setMessages, clearMessages } = useMessages(
+    usePrivateStorageKey(CHAT_MESSAGES_STORAGE_KEY),
+  );
   const isOngoing = messages.length > 0;
   const { letterContent } = useLetterContent(messages);
 
@@ -57,10 +60,12 @@ function ChatView() {
             )}
           >
             <MessageWindow
+              mode="chat"
               messages={messages}
               addMessage={addMessage}
               setMessages={setMessages}
               isOngoing={isOngoing}
+              clearMessages={clearMessages}
             />
           </div>
         </MessageContainer>

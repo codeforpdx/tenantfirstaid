@@ -1,5 +1,6 @@
 import type { Location } from "../../../types/models";
 import { formatLocation } from "../../../shared/utils/formatLocation";
+import { buildLocationPrefix } from "../../../shared/utils/buildLocationPrefix";
 
 interface BuildLetterReturnType {
   userMessage: string;
@@ -49,4 +50,21 @@ function buildLetterUserMessage(
   };
 }
 
-export { buildLetterUserMessage, sanitizeOrg };
+/**
+ * Builds the first letter message: location prefix, issue, then the prompt.
+ */
+function buildLetterPrompt(
+  org: string | undefined,
+  location: Location,
+  issue: string,
+): string {
+  return [
+    buildLocationPrefix(location.city, location.state),
+    issue,
+    buildLetterUserMessage(org, location).userMessage,
+  ]
+    .join(" ")
+    .trim();
+}
+
+export { buildLetterPrompt, buildLetterUserMessage, sanitizeOrg };

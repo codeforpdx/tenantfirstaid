@@ -16,7 +16,7 @@ import {
 } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import { HumanMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import type { ChatMessage } from "../../shared/types/messages";
 
 beforeAll(() => {
@@ -33,7 +33,8 @@ vi.mock("../../pages/Chat/utils/streamHelper", () => ({
   streamText: vi.fn(),
 }));
 
-vi.mock("../../hooks/useMessages", () => ({
+vi.mock("../../hooks/useMessages", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../hooks/useMessages")>()),
   default: vi.fn(),
 }));
 
@@ -42,15 +43,25 @@ vi.mock("../../hooks/useLetterContent", () => ({
 }));
 
 vi.mock("../../pages/Chat/components/MessageWindow", () => ({
-  default: () => <div data-testid="message-window" />,
+  default: ({ clearMessages }: { clearMessages: () => void }) => (
+    <div data-testid="message-window">
+      <button onClick={clearMessages}>Clear Letter</button>
+    </div>
+  ),
+}));
+
+vi.mock("../../shared/utils/reloadPage", () => ({
+  reloadPage: vi.fn(),
 }));
 
 import * as streamHelper from "../../pages/Chat/utils/streamHelper";
 import useMessages from "../../hooks/useMessages";
+import { reloadPage } from "../../shared/utils/reloadPage";
 import HousingContextProvider from "../../contexts/HousingContext";
 
 let mockStreamText: ReturnType<typeof vi.fn>;
 let mockUseMessages: ReturnType<typeof vi.fn>;
+let mockReloadPage: ReturnType<typeof vi.fn>;
 
 const renderLetter = async (initialEntry = "/letter/or/portland?org=org") => {
   const { default: Letter } = await import("../../Letter");
@@ -69,9 +80,19 @@ const renderLetter = async (initialEntry = "/letter/or/portland?org=org") => {
 };
 
 describe("Letter component - effect orchestration", () => {
+  const completedLetter = [
+    new HumanMessage({ content: "Prompt", id: "1" }),
+    new AIMessage({
+      content: "Letter",
+      id: "2",
+      additional_kwargs: { complete: true },
+    }),
+  ];
+
   beforeEach(() => {
     mockStreamText = vi.mocked(streamHelper.streamText);
     mockUseMessages = vi.mocked(useMessages);
+    mockReloadPage = vi.mocked(reloadPage);
 
     mockStreamText.mockClear();
     mockStreamText.mockResolvedValue(undefined);
@@ -80,6 +101,7 @@ describe("Letter component - effect orchestration", () => {
       addMessage: vi.fn(),
       messages: [],
       setMessages: vi.fn(),
+      clearMessages: vi.fn(),
     });
   });
 
@@ -103,6 +125,7 @@ describe("Letter component - effect orchestration", () => {
       addMessage: mockAddMessage,
       messages: [],
       setMessages: mockSetMessages,
+      clearMessages: vi.fn(),
     });
 
     await renderLetter();
@@ -121,6 +144,7 @@ describe("Letter component - effect orchestration", () => {
         addMessage: mockAddMessage,
         setMessages: mockSetMessages,
         housingLocation: { state: "or", city: "portland" },
+        savePartialOnDrop: false,
       }),
     );
   });
@@ -133,12 +157,70 @@ describe("Letter component - effect orchestration", () => {
       addMessage: mockAddMessage,
       messages: [new HumanMessage({ content: "hi", id: "1" })],
       setMessages: mockSetMessages,
+      clearMessages: vi.fn(),
     });
 
     await renderLetter();
     await waitFor(() => {
       expect(screen.queryByText("Generating Letter...")).not.toBeNull();
     });
+  });
+
+  it("restores a completed response without generating again", async () => {
+    const mockSetMessages = vi.fn();
+    mockUseMessages.mockReturnValue({
+      addMessage: vi.fn(),
+      messages: completedLetter,
+      setMessages: mockSetMessages,
+      clearMessages: vi.fn(),
+    });
+
+    await renderLetter();
+
+    expect(screen.getByTestId("message-window")).not.toBeNull();
+    expect(screen.queryByText("Generating Letter...")).toBeNull();
+    expect(HTMLDialogElement.prototype.showModal).not.toHaveBeenCalled();
+    expect(mockSetMessages).not.toHaveBeenCalled();
+    expect(mockStreamText).not.toHaveBeenCalled();
+  });
+
+  it("retries an incomplete restored session without duplicating the prompt", async () => {
+    const mockSetMessages = vi.fn();
+    const restoredPrompt = new HumanMessage({ content: "Prompt", id: "1" });
+    mockUseMessages.mockReturnValue({
+      addMessage: vi.fn(),
+      messages: [restoredPrompt],
+      setMessages: mockSetMessages,
+      clearMessages: vi.fn(),
+    });
+
+    await renderLetter();
+
+    await waitFor(() => {
+      expect(mockStreamText).toHaveBeenCalled();
+    });
+
+    for (const [update] of mockSetMessages.mock.calls) {
+      const updated: ChatMessage[] = update([restoredPrompt]);
+      expect(updated.filter((msg) => msg.type === "human")).toHaveLength(1);
+    }
+  });
+
+  it("clears the letter before reloading the page", async () => {
+    const mockClearMessages = vi.fn();
+    mockUseMessages.mockReturnValue({
+      addMessage: vi.fn(),
+      messages: completedLetter,
+      setMessages: vi.fn(),
+      clearMessages: mockClearMessages,
+    });
+
+    await renderLetter();
+    fireEvent.click(screen.getByText("Clear Letter"));
+
+    expect(mockClearMessages.mock.invocationCallOrder[0]).toBeLessThan(
+      mockReloadPage.mock.invocationCallOrder[0],
+    );
   });
 
   it("dialog closes when close button clicked", async () => {
@@ -215,6 +297,7 @@ describe("Letter component - effect orchestration", () => {
       addMessage: vi.fn(),
       messages: [],
       setMessages: mockSetMessages,
+      clearMessages: vi.fn(),
     });
 
     await renderLetter();

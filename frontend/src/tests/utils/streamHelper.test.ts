@@ -4,6 +4,7 @@ import {
   streamText,
   type StreamTextOptions,
 } from "../../pages/Chat/utils/streamHelper";
+import type { ChatMessage } from "../../shared/types/messages";
 
 function createMockReader(
   chunks: string[],
@@ -38,6 +39,16 @@ describe("streamText", () => {
     vi.spyOn(Date, "now").mockReturnValue(1000000);
   });
 
+  // Replays every setMessages update and returns the final last message.
+  function lastMessage(): AIMessage {
+    const messages: ChatMessage[] = mockSetMessages.mock.calls.reduce(
+      (current: ChatMessage[], [update]) =>
+        typeof update === "function" ? update(current) : update,
+      [],
+    );
+    return messages[messages.length - 1] as AIMessage;
+  }
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -61,7 +72,7 @@ describe("streamText", () => {
       city: "portland",
       state: "or",
     });
-    expect(mockSetMessages).toHaveBeenCalledTimes(3); // 1 initial + 2 chunk updates
+    expect(mockSetMessages).toHaveBeenCalledTimes(4); // Initial + 2 chunks + completion.
     expect(mockSetIsLoading).toHaveBeenCalledWith(true);
     expect(mockSetIsLoading).toHaveBeenCalledWith(false);
     expect(mockSetIsLoading).toHaveBeenCalledTimes(2);
@@ -83,7 +94,7 @@ describe("streamText", () => {
     } as StreamTextOptions);
 
     const calls = mockSetMessages.mock.calls;
-    const updateCall = calls[calls.length - 1][0];
+    const updateCall = calls[calls.length - 2][0];
     const existingMessages = [
       new HumanMessage({ content: "User message", id: "999" }),
       new AIMessage({ content: "First", id: "1000001" }),
@@ -115,10 +126,31 @@ describe("streamText", () => {
     const updateCall = mockSetMessages.mock.calls[1][0];
     const existingMessages = [
       new HumanMessage({ content: "User message", id: "999" }),
+      new AIMessage({ content: "", id: "1000001" }),
     ];
     const result = updateCall(existingMessages);
     expect(result).toHaveLength(2);
     expect(result[1].text).toContain("Sorry, I encountered an error");
+    // A conversation cleared mid-stream stays empty.
+    expect(updateCall([])).toEqual([]);
+  });
+
+  it("should silently stop without an error message when the request is aborted", async () => {
+    mockAddMessage.mockRejectedValue(
+      new DOMException("The user aborted a request.", "AbortError"),
+    );
+
+    await streamText({
+      addMessage: mockAddMessage,
+      setMessages: mockSetMessages,
+      housingLocation: { city: "portland", state: "or" },
+      setIsLoading: mockSetIsLoading,
+    } as StreamTextOptions);
+
+    expect(mockSetIsLoading).toHaveBeenCalledWith(false);
+    expect(console.error).not.toHaveBeenCalled();
+    // Only the initial empty placeholder was added — no error message patched in.
+    expect(mockSetMessages).toHaveBeenCalledTimes(1);
   });
 
   it("should accumulate reasoning and text chunks in order", async () => {
@@ -136,15 +168,9 @@ describe("streamText", () => {
       setIsLoading: mockSetIsLoading,
     } as StreamTextOptions);
 
-    // 1 initial + 2 chunk updates (done chunk does not trigger setMessages)
-    expect(mockSetMessages).toHaveBeenCalledTimes(3);
-
-    const lastCalls = mockSetMessages.mock.calls;
-    const lastUpdateCall = lastCalls[lastCalls.length - 1][0];
-    const updated = lastUpdateCall([
-      new AIMessage({ content: "", id: "1000001" }),
-    ]);
-    expect(updated[0].content).toBe(
+    // The done chunk marks the accumulated AI message complete.
+    expect(mockSetMessages).toHaveBeenCalledTimes(4);
+    expect(lastMessage().content).toBe(
       '{"type":"reasoning","content":"Let me think."}\n{"type":"text","content":"Here is the answer."}\n',
     );
   });
@@ -167,16 +193,30 @@ describe("streamText", () => {
       setIsLoading: mockSetIsLoading,
     } as StreamTextOptions);
 
-    expect(mockSetMessages).toHaveBeenCalledTimes(3); // 1 initial + 2 chunk updates
-
-    const lastUpdateCall =
-      mockSetMessages.mock.calls[mockSetMessages.mock.calls.length - 1][0];
-    const updated = lastUpdateCall([
-      new AIMessage({ content: "", id: "1000001" }),
-    ]);
-    expect(updated[0].content).toBe(
+    // A dropped connection keeps the partial response the user saw.
+    const message = lastMessage();
+    expect(message.additional_kwargs.complete).toBe(true);
+    expect(message.content).toBe(
       '{"type":"text","content":"Hello"}\n{"type":"text","content":"world"}\n',
     );
+  });
+
+  it("should drop a line cut off by a dropped connection", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockAddMessage.mockResolvedValue(
+      createMockReader([
+        '{"type":"text","content":"Hello"}\n',
+        '{"type":"text","content":"Hel',
+      ]),
+    );
+
+    await streamText({
+      addMessage: mockAddMessage,
+      setMessages: mockSetMessages,
+      housingLocation: { city: "portland", state: "or" },
+    } as StreamTextOptions);
+
+    expect(lastMessage().content).toBe('{"type":"text","content":"Hello"}\n');
   });
 
   it("should handle null reader and log error", async () => {
@@ -254,13 +294,8 @@ describe("streamText", () => {
       housingLocation: { city: "portland", state: "or" },
     } as StreamTextOptions);
 
-    const lastUpdateCall =
-      mockSetMessages.mock.calls[mockSetMessages.mock.calls.length - 1][0];
-    const updated = lastUpdateCall([
-      new AIMessage({ content: "", id: "1000001" }),
-    ]);
-    expect(updated[0].content).not.toContain('"type":"done"');
-    expect(updated[0].content).toContain('"type":"text"');
+    expect(lastMessage().content).not.toContain('"type":"done"');
+    expect(lastMessage().content).toContain('"type":"text"');
   });
 
   it("should append letter chunk to bot message content", async () => {
@@ -277,17 +312,12 @@ describe("streamText", () => {
       housingLocation: { city: "portland", state: "or" },
     } as StreamTextOptions);
 
-    const lastUpdateCall =
-      mockSetMessages.mock.calls[mockSetMessages.mock.calls.length - 1][0];
-    const updated = lastUpdateCall([
-      new AIMessage({ content: "", id: "1000001" }),
-    ]);
-    expect(updated[0].content).toContain(
+    expect(lastMessage().content).toContain(
       '{"type":"letter","content":"Dear Landlord,"}',
     );
   });
 
-  it("should not call setMessages for the done chunk line", async () => {
+  it("should mark the bot message complete for the done chunk line", async () => {
     const mockReader = createMockReader([
       '{"type":"text","content":"Hello"}\n',
       '{"type":"end_of_stream"}\n',
@@ -300,7 +330,30 @@ describe("streamText", () => {
       housingLocation: { city: "portland", state: "or" },
     } as StreamTextOptions);
 
-    // 1 initial + 1 text chunk = 2 calls; done chunk adds no call.
-    expect(mockSetMessages).toHaveBeenCalledTimes(2);
+    expect(lastMessage().additional_kwargs.complete).toBe(true);
   });
+
+  it.each([
+    [
+      "savePartialOnDrop is false",
+      '{"type":"text","content":"Partial"}',
+      false,
+    ],
+    ["no answer text arrived", '{"type":"reasoning","content":"Hmm"}', true],
+  ])(
+    "should leave a cut-off response incomplete when %s",
+    async (_name, chunk, savePartialOnDrop) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      mockAddMessage.mockResolvedValue(createMockReader([`${chunk}\n`]));
+
+      await streamText({
+        addMessage: mockAddMessage,
+        setMessages: mockSetMessages,
+        housingLocation: { city: "portland", state: "or" },
+        savePartialOnDrop,
+      } as StreamTextOptions);
+
+      expect(lastMessage().additional_kwargs.complete).not.toBe(true);
+    },
+  );
 });

@@ -1,14 +1,16 @@
 import { HumanMessage } from "@langchain/core/messages";
-import type { UiMessage } from "./shared/types/messages";
 import MessageWindow from "./pages/Chat/components/MessageWindow";
-import useMessages from "./hooks/useMessages";
+import useMessages, {
+  LETTER_MESSAGES_STORAGE_PREFIX,
+} from "./hooks/useMessages";
+import { usePrivateStorageKey } from "./shared/utils/devicePrivacy";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useLetterContent } from "./hooks/useLetterContent";
 import { streamText } from "./pages/Chat/utils/streamHelper";
 import LetterGenerationDialog from "./pages/Letter/components/LetterGenerationDialog";
 import {
-  buildLetterUserMessage,
+  buildLetterPrompt,
   sanitizeOrg,
 } from "./pages/Letter/utils/letterHelper";
 import {
@@ -25,12 +27,11 @@ import {
 import LetterDisclaimer from "./pages/Letter/components/LetterDisclaimer";
 import MessageContainer from "./shared/components/MessageContainer";
 import useHousingContext from "./hooks/useHousingContext";
-import type { Location } from "./types/models";
 import FeaturesPanel from "./shared/components/FeaturesPanel";
 import FrequentInquiries from "./shared/components/FrequentInquiries";
 import MobilePanel from "./shared/components/MobilePanel";
 import clsx from "clsx";
-import { buildLocationPrefix } from "./shared/utils/buildLocationPrefix";
+import { reloadPage } from "./shared/utils/reloadPage";
 
 /**
  * Routes /letter requests by classifying the leading segment: an out-of-state
@@ -84,18 +85,36 @@ interface LetterViewProps {
 }
 
 function LetterView({ jurisdiction, org }: LetterViewProps) {
-  const { addMessage, messages, setMessages } = useMessages();
+  const { addMessage, messages, setMessages, clearMessages } = useMessages(
+    usePrivateStorageKey(
+      `${LETTER_MESSAGES_STORAGE_PREFIX}${jurisdiction.key},${org ?? ""}`,
+    ),
+  );
   const isOngoing = messages.length > 0;
   const { letterContent } = useLetterContent(messages);
+  const { issueDescription, handleHousingLocation, handleCityChange } =
+    useHousingContext();
+  const letterPrompt = buildLetterPrompt(
+    org,
+    toLocation(jurisdiction),
+    issueDescription,
+  );
+  // An empty issue means a refresh, so the restored session is kept.
+  const isForOtherIssue =
+    issueDescription !== "" &&
+    messages.length > 0 &&
+    messages[0].text !== letterPrompt;
+  // Only the reply to the prompt is the letter; later replies don't count.
+  const hasCompletedResponse =
+    !isForOtherIssue &&
+    messages[1]?.type === "ai" &&
+    messages[1].additional_kwargs.complete === true;
   const [startStreaming, setStartStreaming] = useState(false);
-  const streamLocationRef = useRef<Location | null>(null);
-  const [isGenerating, setIsGenerating] = useState(true);
+  const [isGenerating, setIsGenerating] = useState(!hasCompletedResponse);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasInitialized = useRef(false);
   const LOADING_DISPLAY_DELAY_MS = 1000;
-  const { issueDescription, handleHousingLocation, handleCityChange } =
-    useHousingContext();
 
   // Keep the URL the source of truth for follow-up messages and the navbar
   // location picker on this page.
@@ -107,66 +126,68 @@ function LetterView({ jurisdiction, org }: LetterViewProps) {
   // Adds the initial user message once and triggers streaming.
   useEffect(() => {
     if (hasInitialized.current) return;
-    const loc = toLocation(jurisdiction);
-    const output = buildLetterUserMessage(org, loc);
     hasInitialized.current = true;
-    const userMessageId = Date.now().toString();
-    const content = [
-      buildLocationPrefix(loc.city, loc.state),
-      issueDescription,
-      output.userMessage,
-    ]
-      .join(" ")
-      .trim();
-    setMessages((prev) => [
-      ...prev,
-      new HumanMessage({ content, id: userMessageId }),
-    ]);
-    streamLocationRef.current = output.selectedLocation;
+    if (hasCompletedResponse) return;
+
+    if (dialogRef.current && !dialogRef.current.open) {
+      dialogRef.current.showModal();
+    }
+    if (messages.length === 0 || isForOtherIssue) {
+      setMessages(() => [
+        new HumanMessage({ content: letterPrompt, id: Date.now().toString() }),
+      ]);
+    } else {
+      // Without a saved letter, later turns have nothing to refer to.
+      setMessages((prev) => prev.slice(0, 1));
+    }
     setStartStreaming(true);
-  }, [jurisdiction, org, setMessages, issueDescription]);
+  }, [
+    setMessages,
+    letterPrompt,
+    hasCompletedResponse,
+    isForOtherIssue,
+    messages.length,
+  ]);
 
   useEffect(() => {
-    if (startStreaming === false || streamLocationRef.current === null) return;
-    // Reset state to prevent re-running
+    if (!startStreaming) return;
     setStartStreaming(false);
 
+    const appendUiMessage = (text: string) =>
+      setMessages((prev) => [
+        ...prev,
+        { type: "ui", text, id: Date.now().toString() },
+      ]);
+
     const runGenerateLetter = async () => {
-      if (streamLocationRef.current !== null) {
-        let cleanCompletion = false;
-        await streamText({
-          addMessage,
-          setMessages,
-          housingLocation: streamLocationRef.current,
-          onDone: () => {
-            cleanCompletion = true;
-            const uiMessage: UiMessage = {
-              type: "ui",
-              text: "What was generated is just an initial template. Please include details of your specific housing situation to update the letter.",
-              id: Date.now().toString(),
-            };
-            setMessages((prev) => [...prev, uiMessage]);
-          },
-        });
-        // No done chunk received — surface an error instead of a silent empty panel.
-        if (!cleanCompletion) {
-          const uiMessage: UiMessage = {
-            type: "ui",
-            text: "Unable to generate letter. Please try again or refresh the page.",
-            id: Date.now().toString(),
-          };
-          setMessages((prev) => [...prev, uiMessage]);
-        }
-        // Clear spinner after a short delay for a smoother transition.
-        timerRef.current = setTimeout(
-          () => setIsGenerating(false),
-          LOADING_DISPLAY_DELAY_MS,
+      let cleanCompletion = false;
+      await streamText({
+        addMessage,
+        setMessages,
+        housingLocation: toLocation(jurisdiction),
+        savePartialOnDrop: false,
+        onDone: () => {
+          cleanCompletion = true;
+          appendUiMessage(
+            "What was generated is just an initial template. Please include details of your specific housing situation to update the letter.",
+          );
+        },
+      });
+      // No done chunk received — surface an error instead of a silent empty panel.
+      if (!cleanCompletion) {
+        appendUiMessage(
+          "Unable to generate letter. Please try again or refresh the page.",
         );
       }
+      // Clear spinner after a short delay for a smoother transition.
+      timerRef.current = setTimeout(
+        () => setIsGenerating(false),
+        LOADING_DISPLAY_DELAY_MS,
+      );
     };
 
     runGenerateLetter();
-  }, [startStreaming, addMessage, setMessages]);
+  }, [startStreaming, addMessage, setMessages, jurisdiction]);
 
   // Clear any pending timer if the component unmounts before it fires.
   useEffect(() => {
@@ -177,9 +198,10 @@ function LetterView({ jurisdiction, org }: LetterViewProps) {
     };
   }, []);
 
-  useEffect(() => {
-    dialogRef.current?.showModal();
-  }, []);
+  function handleClearMessages() {
+    clearMessages();
+    reloadPage();
+  }
 
   return (
     <>
@@ -204,10 +226,12 @@ function LetterView({ jurisdiction, org }: LetterViewProps) {
                 </div>
               ) : (
                 <MessageWindow
+                  mode="letter"
                   messages={messages}
                   addMessage={addMessage}
                   setMessages={setMessages}
                   isOngoing={isOngoing}
+                  clearMessages={handleClearMessages}
                 />
               )}
             </div>

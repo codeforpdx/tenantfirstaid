@@ -19,7 +19,7 @@ export default function PrivacyPolicy() {
           <div className="flex flex-col">
             <span>Privacy Policy</span>
             <em className="text-base font-normal">
-              Last Updated: December 7, 2025
+              Last Updated: December 11, 2026
             </em>
           </div>
         }
@@ -59,12 +59,18 @@ export default function PrivacyPolicy() {
         className="space-y-4"
       >
         <p>
-          Tenant First Aid does not store or retain any personal data or
-          conversation transcripts during normal usage. All interactions are
-          processed in real time and are not saved to our servers. We do not
-          encourage you to provide your name, address, or other sensitive
-          information, and generally do not need it to answer the type of
-          general questions that Tenant First Aid is meant for.
+          Tenant First Aid does not save conversation transcripts to our servers
+          during normal usage. By default, the device is treated as public:
+          messages are not stored, and five minutes of inactivity starts a
+          two-minute warning. If the warning expires, Tenant First Aid clears
+          the conversation and closes the page or redirects it to the home page.
+          If you switch the device to private, chat and letter messages are
+          stored temporarily in your browser's session storage so your
+          conversation survives a page refresh. Switching back to public clears
+          your conversation. We do not encourage you to provide your name,
+          address, or other sensitive information, and generally do not need it
+          to answer the type of general questions that Tenant First Aid is meant
+          for.
         </p>
         <p>
           However, if you choose to submit feedback through the feedback
