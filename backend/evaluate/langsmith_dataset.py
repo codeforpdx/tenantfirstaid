@@ -10,6 +10,7 @@ Usage examples:
     dataset diff ./my-dataset.jsonl my-dataset
     dataset validate ./my-dataset.jsonl
     example list my-dataset
+    example adopt my-dataset --dry-run
     experiment list my-dataset
     experiment show <name-or-uuid>
     experiment stats <name-or-uuid>
@@ -25,6 +26,7 @@ Usage examples:
 
 import argparse
 import difflib
+import functools
 import json
 import logging
 import math
@@ -32,11 +34,11 @@ import re
 import statistics
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, TypeVar
 
 import jsonschema
 from langchain_core.prompts import (
@@ -48,6 +50,7 @@ from langchain_core.runnables import RunnableSequence
 from langsmith import Client
 from langsmith import utils as langsmith_utils
 
+from evaluate import tracing
 from evaluate.eval_history import (
     HISTORY_DIR,  # used in cmd_history_baseline for the full entry listing
     append_section,
@@ -56,7 +59,6 @@ from evaluate.eval_history import (
     parse_frontmatter,
 )
 from evaluate.results_display import ScenarioResult, print_consistency_stats
-from tenantfirstaid.constants import LANGSMITH_API_KEY
 
 EVALUATE_DIR = Path(__file__).parent
 DEFAULT_SCHEMA = EVALUATE_DIR / "langsmith_example_schema.json"
@@ -67,6 +69,9 @@ _SYSTEM_PROMPT_PATH = EVALUATE_DIR.parent / "tenantfirstaid" / "system_prompt.md
 # LangSmith's default trace retention; queries reaching further back return
 # nothing older than this because expired traces are already purged.
 RETENTION_DAYS = 14
+
+# Sort fallback for examples the API returns without a creation timestamp.
+_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -153,10 +158,34 @@ def _git_is_clean(path: Path) -> bool:
     return result.returncode == 0 and not result.stdout.strip()
 
 
-def _load_dataset_schemas() -> tuple[dict, dict]:
+@functools.lru_cache(maxsize=1)
+def _load_schema_properties() -> Mapping[str, Any]:
+    """Return DEFAULT_SCHEMA's top-level "properties" object, cached.
+
+    Both _load_dataset_schemas and _load_metadata_schema read the same file; this
+    collapses them to one read+parse instead of one per call.
+
+    The Mapping return type marks the cached object read-only: every consumer here
+    only reads it, and a shared cache that anyone could edit in place would leak
+    one caller's edit into the next caller's read. Two limits are worth naming.
+    The protection is static-only -- a type checker rejects an in-place edit, but
+    nothing stops one at runtime -- and it is shallow, since the values are Any and
+    a nested dict inside is still mutable. At runtime the object remains a plain
+    dict, so json.dumps, jsonschema, and the LangSmith SDK keep working unchanged
+    and no caller needs to unwrap it.
+    """
+    return json.loads(DEFAULT_SCHEMA.read_text()).get("properties", {})
+
+
+def _load_dataset_schemas() -> tuple[Mapping[str, Any], Mapping[str, Any]]:
     """Return (inputs_schema, outputs_schema) extracted from DEFAULT_SCHEMA."""
-    props = json.loads(DEFAULT_SCHEMA.read_text()).get("properties", {})
+    props = _load_schema_properties()
     return props["inputs"], props["outputs"]
+
+
+def _load_metadata_schema() -> Mapping[str, Any]:
+    """Return the metadata schema extracted from DEFAULT_SCHEMA."""
+    return _load_schema_properties()["metadata"]
 
 
 def _apply_dataset_schemas(client: Client, dataset_id: Any) -> None:
@@ -180,11 +209,12 @@ def make_client() -> Client:
     # The Client targets the workspace associated with LANGSMITH_API_KEY.
     # To target a different workspace, pass its UUID via the workspace_id
     # parameter — there is no name-based workspace resolution in the SDK.
-    if LANGSMITH_API_KEY is None:
+    api_key = tracing.LangsmithConfig.from_env().api_key
+    if api_key is None:
         raise RuntimeError(
             "LANGSMITH_API_KEY environment variable not set. Cannot create LangSmith Client."
         )
-    return Client(api_key=LANGSMITH_API_KEY)
+    return Client(api_key=api_key)
 
 
 _UUID_RE = re.compile(
@@ -221,8 +251,10 @@ def cmd_dataset_create(args: argparse.Namespace) -> None:
         inputs_schema, outputs_schema = _load_dataset_schemas()
         ds = client.create_dataset(
             dataset_name=args.name,
-            inputs_schema=inputs_schema,
-            outputs_schema=outputs_schema,
+            # Copy on the way out. The loaders hand back a read-only view of a
+            # cached object, while the SDK's signature asks for a dict it owns.
+            inputs_schema=dict(inputs_schema),
+            outputs_schema=dict(outputs_schema),
         )
         print(f"Created '{args.name}' (uuid: {ds.id}).")
 
@@ -243,10 +275,27 @@ def cmd_dataset_push(args: argparse.Namespace) -> None:
     client = make_client()
 
     try:
-        examples = _read_jsonl(local, validate=_Validate("error"))
+        numbered = _read_jsonl(
+            local,
+            with_line_numbers=True,
+            validate=_Validate("error"),
+        )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
+
+    # A duplicate scenario_id is fatal rather than resolved. The id is the key
+    # the whole module uses to diff, merge, pull and push, so pushing both
+    # records would leave the remote dataset with two examples sharing one id
+    # and corrupt it from that point on. Silently keeping one copy would hide
+    # a malformed local file the operator needs to fix, so the push is refused
+    # instead.
+    duplicates = _duplicate_scenario_id_lines(numbered)
+    if duplicates:
+        print("\n".join(duplicates), file=sys.stderr)
+        sys.exit(1)
+
+    examples = [record for _, record in numbered]
 
     try:
         ds = client.read_dataset(dataset_name=args.remote)
@@ -254,16 +303,14 @@ def cmd_dataset_push(args: argparse.Namespace) -> None:
         inputs_schema, outputs_schema = _load_dataset_schemas()
         ds = client.create_dataset(
             dataset_name=args.remote,
-            inputs_schema=inputs_schema,
-            outputs_schema=outputs_schema,
+            # Copy on the way out, as in cmd_dataset_create above.
+            inputs_schema=dict(inputs_schema),
+            outputs_schema=dict(outputs_schema),
         )
     _apply_dataset_schemas(client, ds.id)
 
-    existing_ids = {
-        _scenario_id({"metadata": ex.metadata})
-        for ex in client.list_examples(dataset_id=ds.id)
-    }
-    to_add = [ex for ex in examples if _scenario_id(ex) not in existing_ids]
+    existing_ids = ScenarioId.existing_ids(client.list_examples(dataset_id=ds.id))
+    to_add = [ex for ex in examples if ScenarioId.from_example(ex) not in existing_ids]
     for ex in to_add:
         client.create_example(
             inputs=ex["inputs"],
@@ -288,10 +335,21 @@ def cmd_dataset_pull(args: argparse.Namespace) -> None:
 
     client = make_client()
     ds = client.read_dataset(dataset_name=args.remote)
-    examples = sorted(
-        client.list_examples(dataset_id=ds.id),
-        key=lambda e: (e.metadata or {}).get("scenario_id", 0),
-    )
+
+    keyed = [
+        (ScenarioId.sort_key(e), e) for e in client.list_examples(dataset_id=ds.id)
+    ]
+    keyed.sort(key=lambda pair: pair[0])
+    examples = [e for _, e in keyed]
+
+    unlabeled = sum(1 for _, e in keyed if ScenarioId.is_unlabeled(e))
+    if unlabeled:
+        print(
+            f"warning: {unlabeled} example(s) have no integer scenario_id; they will "
+            "be pulled as unlabeled. Run 'example adopt' on them before the next "
+            "'dataset push' or 'example update'.",
+            file=sys.stderr,
+        )
 
     if args.dry_run:
         print(f"Would pull {len(examples)} examples from '{args.remote}' to {local}.")
@@ -313,6 +371,11 @@ def cmd_dataset_pull(args: argparse.Namespace) -> None:
     print(f"Pulled {len(examples)} examples from '{args.remote}' to {local}.")
 
 
+# TODO: the example record ({"metadata": ..., "inputs": ..., "outputs": ...}) and its
+# metadata dict are passed around as plain dicts everywhere in this module. Consider
+# giving them the same treatment as ScenarioId below: a small class each, so the shape
+# and the metadata schema's required keys are enforced by the type rather than by
+# convention at every call site.
 def _load_examples(
     ref: str | Path,
     client: Client,
@@ -329,11 +392,256 @@ def _load_examples(
     ]
 
 
-def _scenario_id(example: dict) -> int:
-    sc_id = (example.get("metadata") or {}).get("scenario_id")
-    if sc_id is None:
-        raise ValueError(f"Example is missing scenario_id in metadata: {example}")
-    return sc_id
+_T = TypeVar("_T")
+
+
+class ScenarioId(int):
+    """The stable key used to diff, merge, and pull/push examples between the
+    local JSONL file and the remote LangSmith dataset.
+
+    Wraps a plain int so callers stop re-deriving "is this actually a valid
+    scenario_id" by hand: metadata is free-form JSON until schema-validated, so
+    a scenario_id read off an example may be a string, a bool, or missing
+    entirely. Construct it only through `parse`/`from_metadata`/`from_example`,
+    which fold all of those into `None` ("unlabeled") instead of a value that
+    looks numeric but isn't.
+    """
+
+    def __new__(cls, value: int) -> "ScenarioId":
+        if type(value) is not int:
+            raise TypeError(
+                f"ScenarioId must be constructed from a plain int, not "
+                f"{type(value).__name__} ({value!r}); use ScenarioId.parse() to "
+                "convert an untrusted value instead."
+            )
+        return super().__new__(cls, value)
+
+    @classmethod
+    def parse(cls, value: Any) -> "ScenarioId | None":
+        """Return a ScenarioId for an int or whole-number float, else None.
+
+        The metadata schema's "integer" type accepts a JSON number with no
+        fractional part (e.g. 5.0), so this must too or a schema-valid
+        scenario_id would be silently treated as unlabeled. bool doesn't count,
+        even though it's an int subclass in Python.
+        """
+        if isinstance(value, cls):
+            # Idempotent: parse(already-a-ScenarioId) returns it unchanged instead of
+            # raising, since ScenarioId's own __new__ rejects non-plain-int values
+            # (including ScenarioId itself, since type(value) is not int for it).
+            return value
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            # Narrow to a plain int first. ScenarioId.__new__ rejects int subclasses
+            # such as IntEnum members, and parse's contract is to return None for
+            # anything unusable rather than to raise. The float branch below narrows
+            # for the same reason.
+            return cls(int(value))
+        if isinstance(value, float) and value.is_integer():
+            return cls(int(value))
+        return None
+
+    # TODO: this reaches into a metadata dict rather than a raw value (unlike
+    # parse above). If Metadata (the other half of the ExampleRecord TODO on
+    # _load_examples) is ever built, this belongs there as `.scenario_id`, not
+    # here.
+    @classmethod
+    def from_metadata(cls, metadata: dict | None) -> "ScenarioId | None":
+        """Extract and parse scenario_id out of an example's metadata dict."""
+        return cls.parse((metadata or {}).get("scenario_id"))
+
+    # TODO: this reaches into a whole example dict rather than just a metadata
+    # dict (unlike parse/from_metadata above). If ExampleRecord (see the TODO on
+    # _load_examples) is ever built, this belongs there as `.scenario_id`/
+    # `.scenario_id_or(default)`, not here — along with partition and sort_key
+    # below, which have the same problem.
+    @classmethod
+    def from_example(cls, example: dict) -> "ScenarioId":
+        """Return the example's scenario_id, raising if it carries none.
+
+        This is what the local JSONL path wants: those records are schema-validated
+        and must always have one. Examples authored by hand in the LangSmith web UI
+        frequently do not — callers reading a remote dataset should use
+        `from_example_or` instead and handle the unlabeled examples explicitly rather
+        than crashing on the first one.
+        """
+        sc_id = cls.from_metadata(example.get("metadata"))
+        if sc_id is None:
+            raise ValueError(
+                f"Example is missing scenario_id in metadata: {_unlabeled_label(example)}"
+            )
+        return sc_id
+
+    @classmethod
+    def from_example_or(cls, example: dict, default: _T) -> "ScenarioId | _T":
+        """Return the example's scenario_id, or default when it carries none.
+
+        Examples authored by hand in the LangSmith web UI frequently lack a
+        scenario_id, so callers reading a remote dataset should use this and handle
+        the unlabeled examples explicitly, rather than `from_example` crashing on the
+        first one.
+        """
+        sc_id = cls.from_metadata(example.get("metadata"))
+        return default if sc_id is None else sc_id
+
+    # TODO: same as from_example above — this operates on whole example dicts, not
+    # just ScenarioId's own metadata/value inputs. It'd move to ExampleRecord too,
+    # if that's ever built.
+    @classmethod
+    def partition(
+        cls, examples: list[dict]
+    ) -> "tuple[dict[ScenarioId, dict], list[dict]]":
+        """Split examples into a {scenario_id: example} map plus the unlabeled ones.
+
+        A duplicate scenario_id silently keeps only the last example that has it.
+        """
+        by_id: dict[ScenarioId, dict] = {}
+        unlabeled: list[dict] = []
+        for ex in examples:
+            sc_id = cls.from_metadata(ex.get("metadata"))
+            if sc_id is None:
+                unlabeled.append(ex)
+            else:
+                by_id[sc_id] = ex
+        return by_id, unlabeled
+
+    @classmethod
+    def existing_ids(cls, examples: Iterable[Any]) -> "set[ScenarioId]":
+        """Return the labeled ScenarioIds across a collection of examples.
+
+        Each example need only expose a `.metadata` attribute (e.g. LangSmith SDK
+        Example objects), unlike from_example/partition which expect dicts.
+        """
+        return {
+            sc_id
+            for ex in examples
+            if (sc_id := cls.from_metadata(ex.metadata)) is not None
+        }
+
+    # TODO: same as from_example/partition above — this reaches into a whole
+    # example object rather than just metadata (here a LangSmith SDK Example,
+    # attribute access rather than a dict). Move to ExampleRecord alongside them
+    # if that's ever built.
+    @classmethod
+    def sort_key(cls, e: Any) -> "tuple[int, int | str]":
+        """Sort key: labeled examples by scenario_id, unlabeled by example id."""
+        sc_id = cls.from_metadata(e.metadata)
+        if sc_id is not None:
+            return (0, sc_id)
+        return (1, str(e.id))
+
+    # TODO: same as sort_key above - this reaches into a whole example object
+    # rather than just metadata. Move to ExampleRecord alongside them if that is
+    # ever built.
+    @classmethod
+    def is_unlabeled(cls, e: Any) -> bool:
+        """Return True when e carries no integer scenario_id.
+
+        Callers used to infer this from the leading element of sort_key's tuple,
+        which coupled them to an encoding that is private to sort_key.
+        """
+        return cls.from_metadata(e.metadata) is None
+
+
+def _query_text(example: dict) -> str:
+    """Return example's inputs.query coerced to a stripped string.
+
+    inputs.query is schema-required to be a string, but adopt and diff both run on
+    UI-authored examples before anything has schema-validated them. A non-string
+    value therefore has to degrade into something displayable rather than crash,
+    so it is stringified. A falsy value becomes the empty string so that callers
+    can test emptiness without separately handling None.
+    """
+    raw_query = (example.get("inputs") or {}).get("query")
+    return raw_query.strip() if isinstance(raw_query, str) else str(raw_query or "")
+
+
+def _query_preview(example: dict) -> str:
+    """Return a short single-line preview of an example's question.
+
+    inputs.query is schema-required to be a string, but adopt/diff run on
+    UI-authored examples before they're schema-validated, so a non-string
+    value here must produce a garbled preview, not a crash.
+    """
+    query = _query_text(example)
+    if not query:
+        return "<empty query>"
+    return query[:60] + "..." if len(query) > 60 else query
+
+
+def _unlabeled_label(example: dict) -> str:
+    """Describe an example that carries no scenario_id, for diff output."""
+    return f"(no scenario_id) {_query_preview(example)}"
+
+
+def _adopt_metadata(example: dict, scenario_id: int) -> dict:
+    """Build the metadata block for an unlabeled example, keyed off its inputs.
+
+    city and state come from the example's own inputs so that the metadata and the
+    inputs cannot disagree — this overwrites any city/state the UI already set on
+    metadata. Any other key the UI already set (dataset_split included) is
+    preserved, not dropped.
+    """
+    inputs = example.get("inputs") or {}
+    city = inputs.get("city")
+    state = inputs.get("state")
+    metadata = dict(example.get("metadata") or {})
+    metadata["dataset_split"] = metadata.get("dataset_split") or ["base"]
+    metadata["city"] = city
+    metadata["tags"] = [f"city-{city if city else 'None'}", f"state-{state}"]
+    metadata["state"] = state
+    metadata["scenario_id"] = scenario_id
+    return metadata
+
+
+def _adopt_warnings(
+    example: dict,
+    validator: "jsonschema.Draft7Validator | None" = None,
+    metadata: dict | None = None,
+) -> list[str]:
+    """Flag content problems common in UI-authored examples, for a human to review.
+
+    Adoption only assigns metadata; it never edits inputs or outputs, because
+    repairing them is a judgement call.  These warnings say where to look.
+
+    validator defaults to a fresh one built from the metadata schema; callers
+    checking many examples (e.g. cmd_example_adopt) should build it once and
+    pass it in instead of re-parsing the schema per example.
+    """
+    warnings: list[str] = []
+    query = _query_text(example)
+    if not query:
+        warnings.append("inputs.query is empty")
+    reference_conversation = (example.get("outputs") or {}).get(
+        "reference_conversation"
+    )
+    if reference_conversation is not None and not isinstance(
+        reference_conversation, list
+    ):
+        warnings.append("outputs.reference_conversation is not a list")
+        reference_conversation = []
+    blank = sum(
+        1
+        for msg in reference_conversation or []
+        if isinstance(msg, dict) and not _message_text(msg.get("content")).strip()
+    )
+    if blank:
+        warnings.append(f"{blank} reference_conversation message(s) have empty content")
+
+    if metadata is None:
+        # Fall back to a placeholder id. Callers that have not assigned one yet
+        # cannot supply the real metadata, and validating against a placeholder is
+        # still worth more than skipping the schema check entirely. Callers that
+        # have the real object should pass it so that any rule keyed on
+        # scenario_id is checked against the value actually uploaded.
+        metadata = _adopt_metadata(example, scenario_id=0)
+    if validator is None:
+        validator = jsonschema.Draft7Validator(_load_metadata_schema())
+    for error in validator.iter_errors(metadata):
+        warnings.append(f"adopted metadata would be schema-invalid: {error.message}")
+
+    return warnings
 
 
 _EXAMPLE_DIFF_FIELDS = ("inputs", "outputs", "metadata")
@@ -374,8 +682,8 @@ def cmd_dataset_diff(args: argparse.Namespace) -> None:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
 
-    left_by_id = {_scenario_id(ex): ex for ex in left}
-    right_by_id = {_scenario_id(ex): ex for ex in right}
+    left_by_id, left_unlabeled = ScenarioId.partition(left)
+    right_by_id, right_unlabeled = ScenarioId.partition(right)
 
     only_left = sorted(left_by_id.keys() - right_by_id.keys())
     only_right = sorted(right_by_id.keys() - left_by_id.keys())
@@ -385,8 +693,14 @@ def cmd_dataset_diff(args: argparse.Namespace) -> None:
     for sid in only_left:
         print(f"< scenario_id={sid}")
         found_diff = True
+    for ex in left_unlabeled:
+        print(f"< {_unlabeled_label(ex)}")
+        found_diff = True
     for sid in only_right:
         print(f"> scenario_id={sid}")
+        found_diff = True
+    for ex in right_unlabeled:
+        print(f"> {_unlabeled_label(ex)}")
         found_diff = True
     for sid in common:
         diff_lines = _example_content_diff(left_by_id[sid], right_by_id[sid])
@@ -413,9 +727,26 @@ def cmd_dataset_merge(args: argparse.Namespace) -> None:
     target_ds = client.read_dataset(dataset_name=args.target)
     _apply_dataset_schemas(client, target_ds.id)
     existing = list(client.list_examples(dataset_id=target_ds.id))
-    existing_ids = {_scenario_id({"metadata": ex.metadata}) for ex in existing}
+    existing_ids = ScenarioId.existing_ids(existing)
 
-    to_add = [ex for ex in source_examples if _scenario_id(ex) not in existing_ids]
+    # _load_examples doesn't schema-validate a remote source, so it may contain
+    # examples with no scenario_id (e.g. authored in the LangSmith UI); from_example
+    # with no default would raise ValueError on those instead of merging cleanly.
+    scenario_ids = [ScenarioId.from_example_or(ex, None) for ex in source_examples]
+    unlabeled = sum(1 for sc_id in scenario_ids if sc_id is None)
+    if unlabeled:
+        print(
+            f"warning: {unlabeled} source example(s) have no integer scenario_id and "
+            "will be merged unconditionally; run 'example adopt' on the source first "
+            "to avoid duplicates.",
+            file=sys.stderr,
+        )
+
+    to_add = [
+        ex
+        for ex, sc_id in zip(source_examples, scenario_ids)
+        if sc_id not in existing_ids
+    ]
     for ex in to_add:
         client.create_example(
             inputs=ex["inputs"],
@@ -428,12 +759,50 @@ def cmd_dataset_merge(args: argparse.Namespace) -> None:
     )
 
 
+def _duplicate_scenario_id_lines(
+    numbered: list[tuple[int, dict]],
+) -> list[str]:
+    """Return one report line per duplicated scenario_id in numbered records.
+
+    A duplicate scenario_id is an error, not a warning: ScenarioId.partition and
+    ScenarioId.existing_ids both collapse it silently, and JSON Schema cannot
+    express uniqueness across records, which is why the check lives here rather
+    than in the schema. Records with an absent or unparseable scenario_id are
+    skipped, exactly as everywhere else in this module, so two unlabeled records
+    are not duplicates of each other.
+    """
+    first_seen: dict[ScenarioId, int] = {}
+    duplicates: list[str] = []
+    for line_no, record in numbered:
+        sc_id = ScenarioId.from_metadata(record.get("metadata"))
+        if sc_id is None:
+            continue
+        if sc_id in first_seen:
+            duplicates.append(
+                f"Line {line_no}: duplicate scenario_id {sc_id} "
+                f"(also on line {first_seen[sc_id]})"
+            )
+        else:
+            first_seen[sc_id] = line_no
+    return duplicates
+
+
 def cmd_dataset_validate(args: argparse.Namespace) -> None:
     try:
-        _read_jsonl(args.file, validate=_Validate("error", schema=args.schema))
+        numbered = _read_jsonl(
+            args.file,
+            with_line_numbers=True,
+            validate=_Validate("error", schema=args.schema),
+        )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
+
+    duplicates = _duplicate_scenario_id_lines(numbered)
+    if duplicates:
+        print("\n".join(duplicates), file=sys.stderr)
+        sys.exit(1)
+
     print(f"All records in {args.file} are valid.")
 
 
@@ -444,9 +813,11 @@ def cmd_example_list(args: argparse.Namespace) -> None:
     client = make_client()
     ds = client.read_dataset(dataset_name=args.dataset)
     examples = list(client.list_examples(dataset_id=ds.id))
+
     rows = []
-    for ex in sorted(examples, key=lambda e: (e.metadata or {}).get("scenario_id", 0)):
-        sid = str((ex.metadata or {}).get("scenario_id", "?")).rjust(4)
+    for ex in sorted(examples, key=ScenarioId.sort_key):
+        sc_id = ScenarioId.from_metadata(ex.metadata)
+        sid = str(sc_id if sc_id is not None else "?").rjust(4)
         tags = str((ex.metadata or {}).get("tags", []))
         query = (ex.inputs or {}).get("query", "")[:80]
         rows.append((sid, tags, query))
@@ -461,7 +832,11 @@ def cmd_example_show(args: argparse.Namespace) -> None:
     else:
         examples = _load_examples(ref, make_client())
 
-    matches = [ex for ex in examples if _scenario_id(ex) == args.scenario_id]
+    matches = [
+        ex
+        for ex in examples
+        if ScenarioId.from_example_or(ex, None) == args.scenario_id
+    ]
     if not matches:
         print(f"Example {args.scenario_id} not found.", file=sys.stderr)
         sys.exit(1)
@@ -495,7 +870,7 @@ def cmd_example_remove(args: argparse.Namespace) -> None:
     matches = [
         ex
         for ex in examples
-        if (ex.metadata or {}).get("scenario_id") == args.scenario_id
+        if ScenarioId.from_metadata(ex.metadata) == args.scenario_id
     ]
     if not matches:
         print(f"Example {args.scenario_id} not found.", file=sys.stderr)
@@ -504,10 +879,71 @@ def cmd_example_remove(args: argparse.Namespace) -> None:
     print(f"Removed example {args.scenario_id} from '{args.dataset}'.")
 
 
+def cmd_example_adopt(args: argparse.Namespace) -> None:
+    """Assign scenario_ids to remote examples that were authored in the LangSmith UI.
+
+    Examples created in the browser carry no scenario_id, which is the stable key the
+    rest of the tooling diffs and merges on.  Neither push (which only creates) nor
+    example update (which looks its target up by scenario_id) can label them, so this
+    fills the gap by patching metadata onto the existing examples in place.
+    """
+    client = make_client()
+    ds = client.read_dataset(dataset_name=args.dataset)
+    remote = sorted(
+        client.list_examples(dataset_id=ds.id),
+        key=lambda e: _as_utc(e.created_at) if e.created_at else _EPOCH,
+    )
+    records = [
+        {"metadata": ex.metadata, "inputs": ex.inputs, "outputs": ex.outputs}
+        for ex in remote
+    ]
+
+    by_id, unlabeled = ScenarioId.partition(records)
+    next_id = (
+        args.start_id if args.start_id is not None else (max(by_id) + 1 if by_id else 0)
+    )
+
+    if unlabeled:
+        conflicts = sorted(set(range(next_id, next_id + len(unlabeled))) & by_id.keys())
+        if conflicts:
+            print(
+                f"error: scenario_id(s) {conflicts} starting from --start-id={next_id} "
+                f"would collide with existing examples in '{args.dataset}'.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    verb = "Would assign" if args.dry_run else "Assigned"
+    validator = jsonschema.Draft7Validator(_load_metadata_schema())
+
+    adopted = 0
+    for ex, record in zip(remote, records):
+        if ScenarioId.from_metadata(record.get("metadata")) is not None:
+            continue
+        metadata = _adopt_metadata(record, next_id + adopted)
+        adopted += 1
+        print(f"{verb} scenario_id={metadata['scenario_id']}: {_query_preview(record)}")
+        for warning in _adopt_warnings(record, validator, metadata):
+            print(
+                f"  warning: scenario_id={metadata['scenario_id']}: {warning}",
+                file=sys.stderr,
+            )
+        if not args.dry_run:
+            client.update_example(example_id=ex.id, metadata=metadata)
+
+    if not adopted:
+        print(f"No unlabeled examples in '{args.dataset}'.")
+        return
+    print(f"{verb} {adopted} scenario_id(s) in '{args.dataset}'.")
+    if not args.dry_run:
+        print("Run 'dataset pull' to bring the labeled examples into the local file.")
+
+
 def cmd_example_update(args: argparse.Namespace) -> None:
     local_examples = {
-        _scenario_id(ex): ex
+        sid: ex
         for ex in _read_jsonl(args.file, validate=_Validate("warn"))
+        if (sid := ScenarioId.from_example_or(ex, None)) is not None
     }
     if args.scenario_id not in local_examples:
         print(f"Example {args.scenario_id} not found in {args.file}.", file=sys.stderr)
@@ -518,9 +954,7 @@ def cmd_example_update(args: argparse.Namespace) -> None:
     ds = client.read_dataset(dataset_name=args.dataset)
     remote = list(client.list_examples(dataset_id=ds.id))
     matches = [
-        ex
-        for ex in remote
-        if (ex.metadata or {}).get("scenario_id") == args.scenario_id
+        ex for ex in remote if ScenarioId.from_metadata(ex.metadata) == args.scenario_id
     ]
     if not matches:
         print(
@@ -734,9 +1168,15 @@ def _index_feedback_by_run(client: Any, run_ids: list) -> dict[str, list]:
 def _index_scenario_ids(
     client: Any, example_ids: list, default: int = -1
 ) -> dict[str, int]:
-    """Return {str(example_id): scenario_id} fetched from example metadata."""
+    """Return {str(example_id): scenario_id} fetched from example metadata.
+
+    default is used both when scenario_id is absent and when it's present but
+    unparseable (e.g. an explicit null, the shape the LangSmith UI produces).
+    """
     return {
-        str(ex.id): (ex.metadata or {}).get("scenario_id", default)
+        str(ex.id): sc_id
+        if (sc_id := ScenarioId.from_metadata(ex.metadata)) is not None
+        else default
         for ex in client.list_examples(example_ids=example_ids)
     }
 
@@ -1127,21 +1567,19 @@ def _datastore_last_update_time() -> datetime | None:
     try:
         from google.cloud import discoveryengine_v1beta as discoveryengine
 
-        from tenantfirstaid.constants import SINGLETON, DatastoreKey
-        from tenantfirstaid.google_auth import (
-            discoveryengine_client_options,
-            load_gcp_credentials,
-        )
+        from tenantfirstaid.datastores import CorpusConfig, DatastoreKey
+        from tenantfirstaid.google_auth import discoveryengine_client_options
 
-        credentials = load_gcp_credentials(SINGLETON.GOOGLE_APPLICATION_CREDENTIALS)
-        location = SINGLETON.GOOGLE_CLOUD_LOCATION
+        corpus = CorpusConfig.from_env()
+        credentials = corpus.gcp.load_credentials()
+        location = corpus.gcp.location
         client = discoveryengine.DataStoreServiceClient(
             credentials=credentials,
             client_options=discoveryengine_client_options(location),
         )
-        datastore = SINGLETON.VERTEX_AI_DATASTORES[DatastoreKey.LAWS]
+        datastore = corpus.require(DatastoreKey.LAWS)
         name = (
-            f"projects/{SINGLETON.GOOGLE_CLOUD_PROJECT}"
+            f"projects/{corpus.gcp.project}"
             f"/locations/{location}"
             f"/collections/default_collection"
             f"/dataStores/{datastore}"
@@ -1850,6 +2288,39 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("scenario_id", type=int, help="scenario_id from metadata.")
     p.set_defaults(func=cmd_example_remove)
+
+    p = example_sub.add_parser(
+        "adopt",
+        help="Assign scenario_ids to remote examples created in the LangSmith UI.",
+        description=(
+            "Assign a scenario_id, and the city/state/tags/dataset_split metadata that "
+            "goes with it, to every remote example that lacks one. IDs are handed out "
+            "in creation order starting one past the highest currently in use. Only "
+            "metadata is written: inputs and outputs are left untouched, and content "
+            "worth a human look is reported as a warning. Follow with 'dataset pull' "
+            "to bring the labeled examples into the local JSONL file."
+        ),
+    )
+    p.add_argument(
+        "dataset",
+        nargs="?",
+        default=DEFAULT_DATASET_NAME,
+        metavar="name",
+        help=f"LangSmith dataset name (default: {DEFAULT_DATASET_NAME})",
+    )
+    p.add_argument(
+        "--start-id",
+        type=int,
+        default=None,
+        metavar="N",
+        help="First scenario_id to assign (default: one past the highest in use).",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the assignments without writing them to LangSmith.",
+    )
+    p.set_defaults(func=cmd_example_adopt)
 
     p = example_sub.add_parser("update", help="Update an example from a JSONL file.")
     p.add_argument(

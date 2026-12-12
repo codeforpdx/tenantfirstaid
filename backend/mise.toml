@@ -33,6 +33,92 @@ run = "uv sync"
 description = "Run the Flask backend locally."
 run = "uv run python -m tenantfirstaid.app"
 
+[tasks.credentials-check]
+description = "Verify GOOGLE_APPLICATION_CREDENTIALS loads and still refreshes. No API call, no cost."
+depends = ["sync"]
+run = '''
+set -eu
+# A prerequisite verifier narrow enough to be a dependency, which gcloud-login-check is
+# not. That task answers "can I retrieve?", which bundles four conditions -- credentials,
+# a non-placeholder VERTEX_AI_DATASTORE_LAWS, a datastore that still exists, and
+# servingConfigs.search. Three of those are irrelevant to the corpus lifecycle commands,
+# so as a `depends` it would fail runs that would have worked, including the case where
+# the datastore is gone and a planned datastore-listing command (#318) is exactly the
+# tool that would say so.
+#
+# This checks only what every command here genuinely cannot proceed without: that the
+# value in .env resolves to a credential and that the credential still refreshes. A
+# refresh is an OAuth round trip against Google's token endpoint, not a call to any
+# project API, so it is free and attributable to no quota -- cheap enough to run before
+# every command rather than being a thing you remember to run.
+uv run python - <<'PY'
+import sys
+
+import google.auth.exceptions
+import google.auth.transport.requests
+
+from tenantfirstaid.google_auth import GcpEnvironment
+
+try:
+    credentials = GcpEnvironment.from_env().load_credentials()
+except ValueError as exc:
+    sys.exit(f"{exc}")
+
+# Loading only parses. An authorization file whose refresh token has been revoked or has
+# aged out parses perfectly and fails at the first API call -- as an unhandled
+# RefreshError traceback, several layers below anything the reader recognises. Forcing
+# the refresh here turns that into one sentence at the point where it is actionable.
+try:
+    credentials.refresh(google.auth.transport.requests.Request())
+except google.auth.exceptions.RefreshError as exc:
+    sys.exit(
+        f"credentials loaded but no longer refresh: {exc}\n\n"
+        "They have most likely expired or been revoked. Re-authenticate with:\n"
+        "    mise run //:gcloud-login"
+    )
+
+print("credentials OK -- loaded and refreshed.")
+PY
+'''
+
+
+[tasks.gcloud-login-check]
+description = "Smoke-test GOOGLE_APPLICATION_CREDENTIALS by querying the Vertex AI Search datastore directly, the same way the app does."
+depends = ["sync", "credentials-check"]
+usage = '''
+arg "<options>" var=#true required=#false help="Extra vertex_ai_search args, e.g. --city portland."
+'''
+run = '''
+set -eu
+# Check for a placeholder VERTEX_AI_DATASTORE_LAWS by reading .env directly. This task
+# runs with CWD set to backend/ (mise's monorepo convention: a task's working directory
+# is the directory of the mise.toml that defines it), whether invoked as
+# `//backend:gcloud-login-check` or delegated to from the root `//:gcloud-login-check`.
+if [ ! -f .env ]; then
+  echo "WARNING: backend/.env not found; skipping the VERTEX_AI_DATASTORE_LAWS placeholder check." >&2
+elif sed -n 's/^VERTEX_AI_DATASTORE_LAWS=//p' .env | grep -q '<DATASTORE_ID>'; then
+  echo "ERROR: VERTEX_AI_DATASTORE_LAWS is still a placeholder (<DATASTORE_ID>) in backend/.env." >&2
+  echo "Please set it to your actual datastore ID." >&2
+  exit 1
+fi
+
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+if uv run python -m scripts.vertex_ai_search search "eviction notice" ${usage_options:-} >"$out" 2>&1; then
+  echo "GOOGLE_APPLICATION_CREDENTIALS OK -- Vertex AI Search query succeeded."
+else
+  status=$?
+  echo "GOOGLE_APPLICATION_CREDENTIALS check FAILED:" >&2
+  echo "" >&2
+  cat "$out" >&2
+  echo "" >&2
+  echo "If that's a permission/403 error, your Google account may not be granted access to the" >&2
+  echo "tenantfirstaid project yet -- ask a project admin (see the README's Prerequisites section)." >&2
+  echo "Otherwise, check GOOGLE_APPLICATION_CREDENTIALS or VERTEX_AI_DATASTORE_LAWS in backend/.env, or re-run 'mise run //:gcloud-login' to reauthenticate." >&2
+  exit "$status"
+fi
+'''
+
 [tasks.clean]
 description = "Remove __pycache__ and build artifacts."
 run = '''
@@ -53,15 +139,16 @@ run = '''
 set -eu
 if [ -n "${usage_container:-}" ]; then
   if [ -n "${usage_write:-}" ]; then
-    # Write-back: bind-mount this directory into the ci image and run its ruff as the
-    # current user, so reformatted files are written back to the host owned by you.
+    # Write-back: bind-mount the repo (container_dispatch puts the root at /src and the
+    # workdir at /src/backend) into the ci image and run its ruff as the current user, so
+    # reformatted files are written back to the host owned by you.
     # Use the image's ruff binary directly (not `uv run`, which would try to re-sync
     # the root-owned /app/.venv). RUFF_CACHE_DIR points at /tmp to keep the mount clean.
     # The image is reused across runs while pyproject.toml/uv.lock are unchanged (the
     # source is mounted live, so it need not be rebuilt); --rebuild forces a fresh build.
-    exec mise run //:_container-run \
-      --image tenantfirstaid-backend:ci --context backend --engine "${usage_engine:-auto}" \
-      --bind-src "$PWD" --bind-dst /src --as-user \
+    . ../scripts/container_dispatch.sh
+    container_dispatch --project backend \
+      --image tenantfirstaid-backend:ci --context backend \
       --cache-key-files "backend/pyproject.toml backend/uv.lock" \
       ${usage_rebuild:+--rebuild} \
       --cmd 'export RUFF_CACHE_DIR=/tmp/ruff-cache; ruff check --select I --fix . && ruff format .'
@@ -70,11 +157,11 @@ if [ -n "${usage_container:-}" ]; then
   # .git) and run from /src/backend, so ruff honors .gitignore (excluding any generated
   # dirs). Bare ruff from the image PATH (not `uv run`, which would use the host's macOS
   # /src/backend/.venv); the live mount shows edits without a rebuild.
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:ci --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$(git -C "$PWD" rev-parse --show-toplevel)" --bind-dst /src --as-user \
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:ci --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
-    --cmd 'cd /src/backend && export RUFF_CACHE_DIR=/tmp/ruff-cache && ruff check --select I && ruff format --check'
+    --cmd 'export RUFF_CACHE_DIR=/tmp/ruff-cache && ruff check --select I && ruff format --check'
 fi
 uv run ruff check --select I --fix
 uv run ruff format
@@ -94,11 +181,11 @@ if [ -n "${usage_container:-}" ]; then
   # Bind the repo ROOT (so the container has the real .git) and run from /src/backend;
   # ruff then honors .gitignore natively. Bare ruff from the image PATH; the live mount
   # means edits are seen without a rebuild.
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:ci --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$(git -C "$PWD" rev-parse --show-toplevel)" --bind-dst /src --as-user \
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:ci --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
-    --cmd "cd /src/backend && export RUFF_CACHE_DIR=/tmp/ruff-cache && ruff check ${usage_options:-}"
+    --cmd "export RUFF_CACHE_DIR=/tmp/ruff-cache && ruff check ${usage_options:-}"
 fi
 uv run ruff check ${usage_options:-}
 '''
@@ -141,11 +228,11 @@ if [ -n "${usage_container:-}" ]; then
   # Bind the repo ROOT (real .git) and run from /src/backend so the checker honors
   # .gitignore. uv is pinned to the image venv (/app/.venv), not the host's macOS
   # /src/backend/.venv.
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:ci --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$(git -C "$PWD" rev-parse --show-toplevel)" --bind-dst /src --as-user \
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:ci --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
-    --cmd "cd /src/backend && $cmd"
+    --cmd "$cmd"
 fi
 eval "$cmd"
 '''
@@ -156,20 +243,47 @@ depends = ["sync"]
 usage = '''
 flag "--container" help="Run in the Dockerfile ci image instead of on the host."
 flag "--engine <engine>" help="Container engine: auto|docker|container|podman." default="auto"
+flag "--no-env" help="Ignore backend/.env and run with the values CI uses, to catch tests that only pass because you hold real credentials."
 arg "<options>" var=#true required=#false help="Extra pytest args, e.g. --cov (was TEST_OPTIONS)."
 '''
 run = '''
 set -eu
+if [ -n "${usage_no_env:-}" ]; then
+  if [ -n "${usage_container:-}" ]; then
+    echo "--no-env cannot be combined with --container: the container lane bind-mounts backend/.env." >&2
+    exit 2
+  fi
+  # Reproduce the environment of pr-check.yml's backend-test job: no .env file, and
+  # the same placeholder values -- including a credentials path that deliberately
+  # does not exist. A developer's .env points GOOGLE_APPLICATION_CREDENTIALS at a
+  # real file, so a test that forgets to mock the credential load passes here and
+  # fails only in CI. Keep these in step with .github/workflows/pr-check.yml.
+  unset ENV LANGSMITH_API_KEY LANGSMITH_PROJECT LANGSMITH_TRACING LANGCHAIN_TRACING_V2 \
+        MAIL_SERVER MAIL_PORT SENDER_EMAIL RECIPIENT_EMAIL APP_PASSWORD
+  # Unset by prefix, so a locally-configured jurisdiction cannot leak into the run.
+  for _var in $(env | sed -n 's/^\(VERTEX_AI_DATASTORE_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    unset "$_var"
+  done
+  # Read by the root backend/conftest.py, which hides the file itself:
+  # load_dotenv(override=True) would otherwise beat every export below.
+  export TFA_TEST_IGNORE_ENV_FILE=1
+  export GOOGLE_CLOUD_LOCATION=global
+  export GOOGLE_CLOUD_PROJECT=no-env-fake-google-cloud-project
+  export GOOGLE_APPLICATION_CREDENTIALS=/nonexistent/no-env-fake-google-credentials.json
+  export MODEL_NAME=gemini-2.5-pro
+  export SHOW_MODEL_THINKING=true
+  export VERTEX_AI_DATASTORE_LAWS=ci-placeholder-not-a-real-datastore
+fi
 if [ -n "${usage_container:-}" ]; then
   # Bind the repo ROOT (real .git) and run from /src/backend. Pin uv to the image venv
   # (/app/.venv, not the host's macOS /src/backend/.venv) and put /src/backend on the
   # import path so pytest collects your live edits without a rebuild. The app singleton
   # reads /src/backend/.env, present via the bind mount.
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:ci --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$(git -C "$PWD" rev-parse --show-toplevel)" --bind-dst /src --as-user \
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:ci --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
-    --cmd "cd /src/backend && UV_PROJECT_ENVIRONMENT=/app/.venv PYTHONPATH=/src/backend uv run --no-sync pytest --verbose ${usage_options:-}"
+    --cmd "UV_PROJECT_ENVIRONMENT=/app/.venv PYTHONPATH=/src/backend uv run --no-sync pytest --verbose ${usage_options:-}"
 fi
 uv run pytest --verbose ${usage_options:-}
 '''
@@ -179,18 +293,23 @@ description = "Full backend check: clean, sync, fmt, lint, typecheck, test."
 usage = '''
 flag "--container" help="Run the whole suite in the Dockerfile ci image (verify-only fmt)."
 flag "--engine <engine>" help="Container engine: auto|docker|container|podman." default="auto"
+flag "--no-env" help="Ignore backend/.env and run with the values CI uses, to catch tests that only pass because you hold real credentials."
 '''
 run = '''
 set -eu
+if [ -n "${usage_no_env:-}" ] && [ -n "${usage_container:-}" ]; then
+  echo "--no-env cannot be combined with --container: the container lane bind-mounts backend/.env." >&2
+  exit 2
+fi
 if [ -n "${usage_container:-}" ]; then
   # One build, one container over the repo-root bind (fmt is verify-only here). Running
   # from /src/backend with the real .git means ruff/ty honor .gitignore; ty/pytest use
   # uv pinned to /app/.venv, and pytest imports from /src/backend.
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:ci --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$(git -C "$PWD" rev-parse --show-toplevel)" --bind-dst /src --as-user \
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:ci --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
-    --cmd 'cd /src/backend && export RUFF_CACHE_DIR=/tmp/ruff-cache && ruff check --select I && ruff format --check && ruff check && UV_PROJECT_ENVIRONMENT=/app/.venv uv run --no-sync ty check && UV_PROJECT_ENVIRONMENT=/app/.venv PYTHONPATH=/src/backend uv run --no-sync pytest --verbose'
+    --cmd 'export RUFF_CACHE_DIR=/tmp/ruff-cache && ruff check --select I && ruff format --check && ruff check && UV_PROJECT_ENVIRONMENT=/app/.venv uv run --no-sync ty check && UV_PROJECT_ENVIRONMENT=/app/.venv PYTHONPATH=/src/backend uv run --no-sync pytest --verbose'
 fi
 # Host lane. clean -> fmt must be ordered (fmt mutates the tree the verify steps
 # read). fmt/lint/typecheck/test all `depends` on sync, so it runs (once, gated by
@@ -203,37 +322,37 @@ fi
 # arg).
 mise run clean
 mise run fmt
-mise run --continue-on-error --output keep-order lint ::: typecheck ::: test
+mise run --continue-on-error --output keep-order lint ::: typecheck ::: test ${usage_no_env:+--no-env}
 '''
 
 [tasks.install]
 description = "Install this package into the environment."
 run = "uv pip install ."
 
+# These three tasks straddle both toolchains (uv reads the backend Pydantic models;
+# node's json2ts emits the .ts). The frontend tasks themselves splice the backend's
+# mise-managed uv onto PATH (and depend on //backend:sync), so these just delegate.
 [tasks.generate-types]
 description = "Regenerate the frontend's TypeScript types from the backend Pydantic models."
-run = '''
-cd ../frontend
-npm run generate-types
-'''
+run = "mise run //frontend:generate-types"
 
 [tasks.generate-referrals]
 description = "Regenerate the frontend's bundled referral catalog from the backend referrals data."
-run = '''
-cd ../frontend
-npm run generate-referrals
-'''
+run = "mise run //frontend:generate-referrals"
 
 [tasks.generate-frontend-assets]
 description = "Regenerate all frontend build-time assets (types + referral catalog)."
-run = '''
-cd ../frontend
-npm run generate-frontend-assets
-'''
+run = "mise run //frontend:generate-frontend-assets"
 
 [tasks.docs]
-description = "Build the API docs site with great-docs (into great-docs/_site). Needs Quarto: on the host install it yourself; --container uses the Dockerfile ci image, which ships Quarto."
+description = "Build the API docs site with great-docs (into great-docs/_site). Quarto is provisioned automatically; --container builds in the Dockerfile docs image instead."
 depends = ["sync"]
+# Task-scoped rather than a [tools] entry, following the same reasoning as
+# //:gcloud-login: Quarto is a ~250MB download that only doc builds need, so
+# provisioning it on demand keeps it out of every `mise install` and `mise run setup`,
+# including for frontend-only contributors. Held at the version backend/Dockerfile
+# installs (QUARTO_VERSION), so a host build and a --container build render identically.
+tools = { "aqua:quarto-dev/quarto-cli" = "1.9.38" }
 usage = '''
 flag "--container" help="Build in the Dockerfile ci image (which has Quarto) instead of on the host."
 flag "--engine <engine>" help="Container engine: auto|docker|container|podman." default="auto"
@@ -243,18 +362,19 @@ arg "<options>" var=#true required=#false help="Extra great-docs args, e.g. --no
 run = '''
 set -eu
 if [ -n "${usage_container:-}" ]; then
-  # Bind-mount this directory into the ci image and run its great-docs as the current
-  # user, so the generated great-docs/ site is written back to the host owned by you.
+  # Bind-mount the repo into the docs image (container_dispatch puts the root at /src and
+  # the workdir at /src/backend) and run its great-docs as the current user, so the
+  # generated great-docs/ site is written back to the host owned by you.
   # Use the image's great-docs binary directly (on PATH via /app/.venv/bin), not
   # `uv run`, which would try to re-sync the root-owned /app/.venv. Quarto lives on the
   # system PATH inside the image. The image is reused across runs while pyproject.toml/
   # uv.lock are unchanged; --rebuild forces a fresh build.
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:docs --target docs --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$PWD" --bind-dst /src --as-user \
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:docs --target docs --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
     ${usage_rebuild:+--rebuild} \
-    --cmd "PYTHONPATH=/src great-docs build ${usage_options:-}"
+    --cmd "PYTHONPATH=/src/backend great-docs build ${usage_options:-}"
 fi
 uv run great-docs build ${usage_options:-}
 '''
@@ -285,7 +405,7 @@ uv run great-docs preview --site-dir great-docs/_site --port "${usage_port:-3000
 # rebuild. The tree is bind-mounted live (as the current user) so the checks see your
 # uncommitted edits, and ad-hoc great-docs flags pass through after `--`.
 #
-# PYTHONPATH=/src makes great-docs introspect the bind-mounted source rather than the
+# PYTHONPATH=/src/backend makes great-docs introspect the bind-mounted source rather than the
 # copy baked into the image at build time, so editing a docstring does NOT require an
 # image rebuild — only dependency changes (pyproject.toml/uv.lock) do.
 #
@@ -302,12 +422,12 @@ arg "<options>" var=#true required=#false help="Extra great-docs lint args, e.g.
 run = '''
 set -eu
 if [ -n "${usage_container:-}" ]; then
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:docs --target docs --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$PWD" --bind-dst /src --as-user \
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:docs --target docs --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
     ${usage_rebuild:+--rebuild} \
-    --cmd "PYTHONPATH=/src great-docs lint ${usage_options:-}"
+    --cmd "PYTHONPATH=/src/backend great-docs lint ${usage_options:-}"
 fi
 uv run great-docs lint ${usage_options:-}
 '''
@@ -334,19 +454,28 @@ set -eu
 #      https://(www.)tenantfirstaid.com&quot and 404s it; the bare URLs check out fine.
 ignore="-i github.com/codeforpdx/tenantfirstaid/blob/[^/]+/tenantfirstaid/ -i tenantfirstaid\\.com&quot"
 if [ -n "${usage_container:-}" ]; then
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:docs --target docs --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$PWD" --bind-dst /src --as-user \
+  # The --cmd string below is re-parsed by a nested `sh -c` inside the container, where an
+  # unescaped '&' backgrounds the preceding command instead of staying literal (unlike the
+  # host line below, which only word-splits $ignore, never re-interprets shell metachars).
+  # Escape it for that nested shell only, so the host invocation is unaffected.
+  ignore_container=$(printf '%s' "$ignore" | sed 's/&/\\&/g')
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:docs --target docs --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
     ${usage_rebuild:+--rebuild} \
-    --cmd "PYTHONPATH=/src great-docs check-links $ignore ${usage_options:-}"
+    --cmd "PYTHONPATH=/src/backend great-docs check-links $ignore_container ${usage_options:-}"
 fi
 uv run great-docs check-links $ignore ${usage_options:-}
 '''
 
 [tasks.docs-proofread]
-description = "Spell/grammar-check docs with great-docs (needs harper-cli; use --container)."
+description = "Spell/grammar-check docs with great-docs. harper-cli is provisioned automatically; --container runs in the Dockerfile docs image instead."
 depends = ["sync"]
+# Task-scoped for the same reason as Quarto on `docs`: only this task needs it.
+# Held at the version backend/Dockerfile installs (HARPER_VERSION), so a host run and
+# a --container run flag the same words.
+tools = { harper-cli = "2.6.0" }
 usage = '''
 flag "--container" help="Run in the Dockerfile docs image (which ships harper-cli)."
 flag "--engine <engine>" help="Container engine: auto|docker|container|podman." default="auto"
@@ -370,16 +499,17 @@ ignore="--ignore=MissingDeterminer,MissingPreposition,UseEllipsisCharacter,Expan
 # live in developer_guide/ and evaluation_guide/ (both declared as custom great-docs
 # sections), so enumerate their .qmd files explicitly when the caller passed no paths.
 # The paths must be absolute: great-docs does `path.relative_to(project_root)`, which
-# fails on a relative path (project_root is /src in the container, $PWD on the host).
+# fails on a relative path (project_root is /src/backend in the container -- the workdir
+# container_dispatch sets -- and $PWD on the host).
 if [ -n "${usage_container:-}" ]; then
   targets="${usage_options:-}"
-  [ -z "$targets" ] && targets=$(find developer_guide evaluation_guide -name '*.qmd' | sort | sed 's#^#/src/#' | tr '\n' ' ')
-  exec mise run //:_container-run \
-    --image tenantfirstaid-backend:docs --target docs --context backend --engine "${usage_engine:-auto}" \
-    --bind-src "$PWD" --bind-dst /src --as-user \
+  [ -z "$targets" ] && targets=$(find developer_guide evaluation_guide -name '*.qmd' | sort | sed 's#^#/src/backend/#' | tr '\n' ' ')
+  . ../scripts/container_dispatch.sh
+  container_dispatch --project backend \
+    --image tenantfirstaid-backend:docs --target docs --context backend \
     --cache-key-files "backend/pyproject.toml backend/uv.lock" \
     ${usage_rebuild:+--rebuild} \
-    --cmd "PYTHONPATH=/src great-docs proofread $dict $ignore $targets"
+    --cmd "PYTHONPATH=/src/backend great-docs proofread $dict $ignore $targets"
 fi
 targets="${usage_options:-}"
 [ -z "$targets" ] && targets=$(find "$PWD/developer_guide" "$PWD/evaluation_guide" -name '*.qmd' | sort | tr '\n' ' ')
@@ -406,8 +536,10 @@ if [ -n "${usage_container:-}" ]; then
 fi
 # Independent read-only checks — run them concurrently. `:::` separates the parallel
 # task invocations (same pattern as the `check` task); -o keep-order groups each
-# task's output so the parallel logs don't interleave.
-mise run -o keep-order docs-lint $c ::: docs-check-links $c ::: docs-proofread $c
+# task's output so the parallel logs don't interleave, and --continue-on-error lets
+# all three report rather than stopping at the first failure (a docs-lint failure
+# should not hide broken links or a proofreading complaint).
+mise run --continue-on-error -o keep-order docs-lint $c ::: docs-check-links $c ::: docs-proofread $c
 '''
 
 # --- Corpus / RAG ingestion pipeline -------------------------------------------

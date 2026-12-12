@@ -55,7 +55,9 @@ jobs:
       GOOGLE_CLOUD_LOCATION: global
       MODEL_NAME: gemini-2.5-pro
       SHOW_MODEL_THINKING: true
-      VERTEX_AI_DATASTORE_LAWS: city-state-law-data-2025-edition_1771660760568
+      # Any non-empty value satisfies the config singleton; the suite mocks every
+      # GCP call, so this is deliberately not a real datastore ID.
+      VERTEX_AI_DATASTORE_LAWS: ci-placeholder-not-a-real-datastore
       # detect if this is a PR from a forked repo
       PR_FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name }}
 
@@ -155,8 +157,12 @@ jobs:
       - name: Run linting checks
         run: npm run lint
 
-      - name: Run format fixes
-        run: npx prettier --write .
+      # --check, not --write: a --write here reformats files in a throwaway runner and
+      # discards them, so it can never fail and never gated anything. --check makes CI
+      # agree with the container lane (frontend/Dockerfile's ci stage runs the same
+      # check). Run `mise run fmt` locally to fix; the host `check` task does it for you.
+      - name: Check formatting
+        run: npx prettier --check .
 
       - name: Run frontend tests
         run: npm run test

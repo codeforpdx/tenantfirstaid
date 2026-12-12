@@ -1,10 +1,11 @@
 """Tests for evaluate/langsmith_dataset.py."""
 
+import enum
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given, settings
@@ -12,6 +13,9 @@ from hypothesis import strategies as st
 
 from evaluate.langsmith_dataset import (
     RETENTION_DAYS,
+    ScenarioId,
+    _adopt_metadata,
+    _adopt_warnings,
     _apply_dataset_schemas,
     _as_utc,
     _check_retrieval_from_traces,
@@ -23,12 +27,15 @@ from evaluate.langsmith_dataset import (
     _git_is_clean,
     _load_dataset_schemas,
     _load_examples,
+    _load_metadata_schema,
     _message_text,
+    _query_preview,
+    _query_text,
     _read_jsonl,
     _render_transcript,
     _scan_pii,
-    _scenario_id,
     _tabulate,
+    _unlabeled_label,
     _Validate,
     _warn_pii,
     build_parser,
@@ -40,6 +47,7 @@ from evaluate.langsmith_dataset import (
     cmd_dataset_pull,
     cmd_dataset_push,
     cmd_dataset_validate,
+    cmd_example_adopt,
     cmd_example_append,
     cmd_example_list,
     cmd_example_remove,
@@ -55,6 +63,7 @@ from evaluate.langsmith_dataset import (
     local_or_remote,
     make_client,
 )
+from evaluate.tracing import LangsmithConfig
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -99,6 +108,19 @@ def _make_remote_example(scenario_id: int):
     ex = MagicMock()
     ex.id = uuid4()
     ex.metadata = {"scenario_id": scenario_id}
+    return ex
+
+
+def _make_unlabeled_remote_example(
+    query: str = "unlabeled question", created_at=None, city="Portland"
+):
+    """A remote example authored by hand in the LangSmith UI: no scenario_id."""
+    ex = MagicMock()
+    ex.id = uuid4()
+    ex.metadata = {"dataset_split": ["base"]}
+    ex.inputs = {"query": query, "city": city, "state": "OR"}
+    ex.outputs = {"facts": [], "reference_conversation": []}
+    ex.created_at = created_at or datetime(2026, 1, 1, tzinfo=timezone.utc)
     return ex
 
 
@@ -186,21 +208,199 @@ def test_read_jsonl_validate_warn_continues(tmp_path, capsys):
     assert "Line 1" in err
 
 
-# ── _scenario_id ───────────────────────────────────────────────────────────────
+# ── ScenarioId ─────────────────────────────────────────────────────────────────
 
 
-def test_scenario_id_returns_id():
-    assert _scenario_id({"metadata": {"scenario_id": 42}}) == 42
+def test_scenario_id_parse_accepts_int():
+    sid = ScenarioId.parse(7)
+    assert sid == 7
+    assert isinstance(sid, ScenarioId)
 
 
-def test_scenario_id_raises_on_missing():
+def test_scenario_id_parse_rejects_bool():
+    """True/False are ints in Python but must never be mistaken for a real id."""
+    assert ScenarioId.parse(True) is None
+    assert ScenarioId.parse(False) is None
+
+
+def test_scenario_id_parse_rejects_non_int():
+    assert ScenarioId.parse("7") is None
+    assert ScenarioId.parse(None) is None
+
+
+def test_scenario_id_parse_accepts_whole_number_float():
+    """The metadata schema's "integer" type accepts a fractionless JSON number
+    (e.g. 5.0), so parse must too or a schema-valid scenario_id would be
+    silently treated as unlabeled."""
+    sid = ScenarioId.parse(7.0)
+    assert sid == 7
+    assert isinstance(sid, ScenarioId)
+    assert ScenarioId.parse(7.5) is None
+
+
+def test_scenario_id_parse_is_idempotent():
+    """parse(already-a-ScenarioId) must return it unchanged, not raise — ScenarioId's
+    own __new__ rejects non-plain-int construction, which would otherwise make
+    parse(parse(x)) crash."""
+    sid = ScenarioId(7)
+    assert ScenarioId.parse(sid) is sid
+
+
+def test_scenario_id_from_metadata_reads_metadata_dict():
+    assert ScenarioId.from_metadata({"scenario_id": 3}) == 3
+    assert ScenarioId.from_metadata({"scenario_id": "3"}) is None
+    assert ScenarioId.from_metadata({}) is None
+    assert ScenarioId.from_metadata(None) is None
+
+
+def test_scenario_id_is_usable_as_dict_key_and_sortable():
+    """ScenarioId must behave like a plain int for the places that key or sort on it."""
+    assert {ScenarioId(3): "x"} == {3: "x"}
+    assert sorted([ScenarioId(3), ScenarioId(1), ScenarioId(2)]) == [1, 2, 3]
+
+
+# ── ScenarioId.from_example ───────────────────────────────────────────────────
+
+
+def test_scenario_id_from_example_returns_id():
+    assert ScenarioId.from_example({"metadata": {"scenario_id": 42}}) == 42
+
+
+def test_scenario_id_from_example_raises_on_missing():
     with pytest.raises(ValueError, match="missing scenario_id"):
-        _scenario_id({"metadata": {}})
+        ScenarioId.from_example({"metadata": {}})
 
 
-def test_scenario_id_raises_on_missing_metadata():
+def test_scenario_id_from_example_raises_on_missing_metadata():
     with pytest.raises(ValueError, match="missing scenario_id"):
-        _scenario_id({})
+        ScenarioId.from_example({})
+
+
+def test_scenario_id_from_example_missing_error_has_no_full_record():
+    """The exception message must not dump the whole example dict (which may contain
+    a tenant's verbatim question in inputs.query) — only a short preview."""
+    example = {
+        "metadata": {},
+        "inputs": {"query": "my landlord is trying to evict me because I am sick"},
+        "outputs": {},
+    }
+    with pytest.raises(ValueError) as exc_info:
+        ScenarioId.from_example(example)
+    assert "outputs" not in str(exc_info.value)
+
+
+def test_scenario_id_from_example_or_returns_default_when_missing():
+    assert ScenarioId.from_example_or({"metadata": {}}, None) is None
+    assert ScenarioId.from_example_or({}, -1) == -1
+
+
+def test_scenario_id_from_example_or_default_ignored_when_present():
+    assert ScenarioId.from_example_or({"metadata": {"scenario_id": 7}}, None) == 7
+
+
+def test_scenario_id_from_example_or_falsy_default_is_returned():
+    """A default of 0 or None must not be mistaken for "no default given"."""
+    assert ScenarioId.from_example_or({"metadata": {}}, 0) == 0
+
+
+def test_scenario_id_rejects_string_construction():
+    """ScenarioId("7") must not silently bypass parse()'s validation."""
+    with pytest.raises(TypeError, match="plain int"):
+        ScenarioId("7")  # ty: ignore[invalid-argument-type]
+
+
+# ── ScenarioId.partition ──────────────────────────────────────────────────────
+
+
+def test_scenario_id_partition_splits_labeled_and_unlabeled():
+    labeled = _make_scenario(1)
+    unlabeled = {"metadata": {"dataset_split": ["base"]}, "inputs": {}, "outputs": {}}
+    by_id, leftovers = ScenarioId.partition([labeled, unlabeled])
+
+    assert by_id == {1: labeled}
+    assert leftovers == [unlabeled]
+
+
+def test_scenario_id_partition_all_labeled():
+    by_id, leftovers = ScenarioId.partition([_make_scenario(1), _make_scenario(2)])
+    assert sorted(by_id) == [1, 2]
+    assert leftovers == []
+
+
+def test_scenario_id_partition_missing_metadata_key():
+    """An example with no metadata at all is unlabeled, not an error."""
+    by_id, leftovers = ScenarioId.partition([{"inputs": {}, "outputs": {}}])
+    assert by_id == {}
+    assert len(leftovers) == 1
+
+
+# ── ScenarioId.existing_ids ───────────────────────────────────────────────────
+
+
+def test_scenario_id_existing_ids_returns_labeled_ids_only():
+    examples = [
+        _make_remote_example(1),
+        _make_remote_example(2),
+        _make_unlabeled_remote_example(),
+    ]
+    assert ScenarioId.existing_ids(examples) == {1, 2}
+
+
+def test_scenario_id_existing_ids_deduplicates():
+    examples = [_make_remote_example(1), _make_remote_example(1)]
+    assert ScenarioId.existing_ids(examples) == {1}
+
+
+def test_scenario_id_existing_ids_empty_when_none_labeled():
+    examples = [_make_unlabeled_remote_example(), _make_unlabeled_remote_example()]
+    assert ScenarioId.existing_ids(examples) == set()
+
+
+# ── ScenarioId.sort_key ───────────────────────────────────────────────────────
+
+
+def test_scenario_id_sort_key_orders_labeled_before_unlabeled():
+    labeled = _make_remote_example(5)
+    unlabeled = _make_unlabeled_remote_example()
+    assert sorted([labeled, unlabeled], key=ScenarioId.sort_key) == [
+        labeled,
+        unlabeled,
+    ]
+
+
+def test_scenario_id_sort_key_labeled_sorts_by_scenario_id():
+    ex1 = _make_remote_example(1)
+    ex2 = _make_remote_example(2)
+    assert sorted([ex2, ex1], key=ScenarioId.sort_key) == [ex1, ex2]
+
+
+def test_scenario_id_sort_key_unlabeled_sorts_by_example_id():
+    ex_a = _make_unlabeled_remote_example()
+    ex_a.id = "aaa"
+    ex_b = _make_unlabeled_remote_example()
+    ex_b.id = "bbb"
+    assert ScenarioId.sort_key(ex_a) == (1, "aaa")
+    assert sorted([ex_b, ex_a], key=ScenarioId.sort_key) == [ex_a, ex_b]
+
+
+# ── _unlabeled_label ──────────────────────────────────────────────────────────
+
+
+def test_unlabeled_label_includes_query_preview():
+    label = _unlabeled_label({"inputs": {"query": "Can my landlord evict me?"}})
+    assert "no scenario_id" in label
+    assert "Can my landlord evict me?" in label
+
+
+def test_unlabeled_label_truncates_long_query():
+    label = _unlabeled_label({"inputs": {"query": "x" * 200}})
+    assert label.endswith("...")
+    assert len(label) < 100
+
+
+def test_unlabeled_label_handles_empty_query():
+    assert "<empty query>" in _unlabeled_label({"inputs": {"query": "   "}})
+    assert "<empty query>" in _unlabeled_label({})
 
 
 # ── _tabulate ──────────────────────────────────────────────────────────────────
@@ -300,6 +500,11 @@ def test_load_dataset_schemas_inputs_has_query():
     assert "query" in inputs_schema.get("properties", {})
 
 
+def test_load_metadata_schema_returns_metadata_properties():
+    schema = _load_metadata_schema()
+    assert "scenario_id" in schema.get("properties", {})
+
+
 # ── _apply_dataset_schemas ─────────────────────────────────────────────────────
 
 
@@ -325,7 +530,10 @@ def test_apply_dataset_schemas_sends_patch():
 
 
 def test_make_client_raises_without_api_key():
-    with patch("evaluate.langsmith_dataset.LANGSMITH_API_KEY", None):
+    with patch(
+        "evaluate.tracing.LangsmithConfig.from_env",
+        return_value=LangsmithConfig(api_key=None),
+    ):
         with pytest.raises(RuntimeError, match="LANGSMITH_API_KEY"):
             make_client()
 
@@ -548,6 +756,79 @@ def test_cmd_dataset_push_validation_failure_exits(tmp_path, capsys):
     assert "Line 1" in capsys.readouterr().err
 
 
+def test_cmd_dataset_push_duplicate_scenario_id_exits(tmp_path, capsys):
+    f = tmp_path / "data.jsonl"
+    f.write_text(
+        json.dumps(_make_valid_record(1))
+        + "\n"
+        + json.dumps(_make_valid_record(1))
+        + "\n"
+    )
+
+    mock_client = MagicMock()
+    args = MagicMock()
+    args.file = f
+    args.remote = "my-ds"
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        with pytest.raises(SystemExit) as exc:
+            cmd_dataset_push(args)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "Line 2: duplicate scenario_id 1 (also on line 1)" in err
+    mock_client.create_example.assert_not_called()
+
+
+def test_cmd_dataset_push_distinct_scenario_ids_push_normally(tmp_path, capsys):
+    f = tmp_path / "data.jsonl"
+    f.write_text(
+        json.dumps(_make_valid_record(1))
+        + "\n"
+        + json.dumps(_make_valid_record(2))
+        + "\n"
+    )
+
+    mock_client = MagicMock()
+    mock_ds = MagicMock(id=uuid4())
+    mock_client.read_dataset.return_value = mock_ds
+    mock_client.list_examples.return_value = []
+    mock_client._headers = {}
+    mock_client.request_with_retries.return_value = MagicMock()
+
+    args = MagicMock()
+    args.file = f
+    args.remote = "my-ds"
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        with patch("evaluate.langsmith_dataset.langsmith_utils"):
+            cmd_dataset_push(args)
+
+    assert mock_client.create_example.call_count == 2
+    assert "Pushed 2" in capsys.readouterr().out
+
+
+def test_cmd_dataset_push_unlabeled_records_are_not_duplicates(tmp_path, capsys):
+    """Two records that both lack a parseable scenario_id are not duplicates of
+    each other; the push reports a schema violation, not a duplicate."""
+    f = tmp_path / "data.jsonl"
+    unlabeled = {"metadata": {}, "inputs": {}, "outputs": {}}
+    f.write_text(json.dumps(unlabeled) + "\n" + json.dumps(unlabeled) + "\n")
+
+    mock_client = MagicMock()
+    args = MagicMock()
+    args.file = f
+    args.remote = "my-ds"
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        with pytest.raises(SystemExit) as exc:
+            cmd_dataset_push(args)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "scenario_id" in err
+    assert "duplicate" not in err
+    mock_client.create_example.assert_not_called()
+
+
 # ── cmd_dataset_pull ───────────────────────────────────────────────────────────
 
 
@@ -596,6 +877,46 @@ def test_cmd_dataset_pull_dry_run_does_not_write(tmp_path, capsys):
 
     assert not local.exists()
     assert "Would pull" in capsys.readouterr().out
+
+
+def test_cmd_dataset_pull_sorts_mixed_labeled_and_unlabeled(tmp_path, capsys):
+    """A null or missing scenario_id must not crash the sort against int ids, and
+    should be pulled after every labeled example, with a warning printed."""
+    local = tmp_path / "out.jsonl"
+
+    labeled = _make_remote_example(5)
+    labeled.inputs = {"query": "q", "state": "OR", "city": None}
+    labeled.outputs = {"facts": [], "reference_conversation": []}
+
+    explicit_null = MagicMock()
+    explicit_null.id = uuid4()
+    explicit_null.metadata = {"scenario_id": None}
+    explicit_null.inputs = {"query": "q2", "state": "OR", "city": None}
+    explicit_null.outputs = {"facts": [], "reference_conversation": []}
+
+    missing = MagicMock()
+    missing.id = uuid4()
+    missing.metadata = {}
+    missing.inputs = {"query": "q3", "state": "OR", "city": None}
+    missing.outputs = {"facts": [], "reference_conversation": []}
+
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [explicit_null, missing, labeled]
+
+    args = MagicMock()
+    args.file = local
+    args.remote = "my-ds"
+    args.force = True
+    args.dry_run = False
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_dataset_pull(args)
+
+    records = _read_jsonl(local)
+    assert [r["metadata"].get("scenario_id") for r in records][0] == 5
+    err = capsys.readouterr().err
+    assert "2 example(s) have no integer scenario_id" in err
 
 
 def test_cmd_dataset_pull_dirty_file_exits(tmp_path, capsys):
@@ -915,6 +1236,32 @@ def test_cmd_example_update_not_in_local_file_exits(tmp_path, capsys):
     assert "99" in capsys.readouterr().err
 
 
+def test_cmd_example_update_remote_lookup_rejects_bool_scenario_id(tmp_path, capsys):
+    """A remote example with metadata.scenario_id=True must not be matched by
+    args.scenario_id=1 (True == 1 in Python) the way a raw == comparison would."""
+    f = tmp_path / "data.jsonl"
+    f.write_text(json.dumps(_make_valid_record(1)) + "\n")
+
+    malformed = MagicMock()
+    malformed.id = uuid4()
+    malformed.metadata = {"scenario_id": True}
+
+    args = MagicMock()
+    args.file = f
+    args.scenario_id = 1
+    args.dataset = "my-dataset"
+
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [malformed]
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        with pytest.raises(SystemExit) as exc:
+            cmd_example_update(args)
+    assert exc.value.code == 1
+    mock_client.update_example.assert_not_called()
+
+
 def test_cmd_example_update_not_in_remote_exits(tmp_path, capsys):
     f = tmp_path / "data.jsonl"
     f.write_text(json.dumps(_make_valid_record(5)) + "\n")
@@ -1088,6 +1435,435 @@ def test_cmd_dataset_diff_mixed(tmp_path, capsys):
     assert "< scenario_id=1" in out
     assert "~ scenario_id=2" in out
     assert "> scenario_id=3" in out
+
+
+def test_cmd_dataset_diff_reports_unlabeled_remote_examples(tmp_path, capsys):
+    """A remote example with no scenario_id is reported, not raised on."""
+    f = tmp_path / "right.jsonl"
+    f.write_text(json.dumps(_make_valid_record(1)) + "\n")
+
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [
+        _make_unlabeled_remote_example("hand written question"),
+    ]
+
+    args = MagicMock()
+    args.left = "remote-ds"
+    args.right = f
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_dataset_diff(args)
+
+    out = capsys.readouterr().out
+    assert "< (no scenario_id) hand written question" in out
+    assert "> scenario_id=1" in out
+
+
+def test_cmd_dataset_diff_unlabeled_alongside_labeled(tmp_path, capsys):
+    """Labeled examples still diff normally when unlabeled ones are present."""
+    f = tmp_path / "right.jsonl"
+    f.write_text(json.dumps(_make_valid_record(1)) + "\n")
+
+    labeled = _make_remote_example(1)
+    labeled.inputs = _make_valid_record(1)["inputs"]
+    labeled.outputs = _make_valid_record(1)["outputs"]
+    labeled.metadata = _make_valid_record(1)["metadata"]
+
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [
+        labeled,
+        _make_unlabeled_remote_example(),
+    ]
+
+    args = MagicMock()
+    args.left = "remote-ds"
+    args.right = f
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_dataset_diff(args)
+
+    out = capsys.readouterr().out
+    # scenario_id 1 matches on both sides, so only the unlabeled one is reported.
+    assert "scenario_id=1" not in out
+    assert "< (no scenario_id)" in out
+
+
+def test_cmd_dataset_push_ignores_unlabeled_remote_examples(tmp_path, capsys):
+    """Unlabeled remote examples cannot match a local scenario_id, so push proceeds."""
+    f = tmp_path / "data.jsonl"
+    f.write_text(json.dumps(_make_valid_record(1)) + "\n")
+
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [_make_unlabeled_remote_example()]
+    mock_client._headers = {}
+    mock_client.request_with_retries.return_value = MagicMock()
+
+    args = MagicMock()
+    args.file = f
+    args.remote = "my-ds"
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        with patch("evaluate.langsmith_dataset.langsmith_utils"):
+            cmd_dataset_push(args)
+
+    mock_client.create_example.assert_called_once()
+    assert "Pushed 1" in capsys.readouterr().out
+
+
+def test_cmd_dataset_merge_ignores_unlabeled_target_examples(tmp_path, capsys):
+    f = tmp_path / "source.jsonl"
+    f.write_text(json.dumps(_make_valid_record(1)) + "\n")
+
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [_make_unlabeled_remote_example()]
+    mock_client._headers = {}
+    mock_client.request_with_retries.return_value = MagicMock()
+
+    args = MagicMock()
+    args.source = f
+    args.target = "target-ds"
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        with patch("evaluate.langsmith_dataset.langsmith_utils"):
+            cmd_dataset_merge(args)
+
+    mock_client.create_example.assert_called_once()
+    assert "Merged 1" in capsys.readouterr().out
+
+
+def test_cmd_example_show_skips_unlabeled_remote_examples(tmp_path, capsys):
+    """Unlabeled examples are passed over rather than crashing the lookup."""
+    labeled = _make_remote_example(7)
+    labeled.inputs = {"query": "q"}
+    labeled.outputs = {"facts": [], "reference_conversation": []}
+
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [
+        _make_unlabeled_remote_example(),
+        labeled,
+    ]
+
+    args = MagicMock()
+    args.dataset = "remote-ds"
+    args.scenario_id = 7
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_show(args)
+
+    assert '"scenario_id": 7' in capsys.readouterr().out
+
+
+def test_cmd_example_update_skips_unlabeled_local_records(tmp_path, capsys):
+    """The local file is only warn-validated, so a stray record must not crash."""
+    f = tmp_path / "data.jsonl"
+    unlabeled = {"metadata": {}, "inputs": {}, "outputs": {}}
+    f.write_text(
+        json.dumps(unlabeled) + "\n" + json.dumps(_make_valid_record(3)) + "\n"
+    )
+
+    remote_ex = _make_remote_example(3)
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = [remote_ex]
+
+    args = MagicMock()
+    args.file = f
+    args.dataset = "remote-ds"
+    args.scenario_id = 3
+    args.dry_run = False
+
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_update(args)
+
+    mock_client.update_example.assert_called_once()
+
+
+# ── _query_preview / _adopt_* ──────────────────────────────────────────────
+
+
+def test_query_preview_short_query_verbatim():
+    assert _query_preview({"inputs": {"query": "short one"}}) == "short one"
+
+
+def test_query_preview_empty():
+    assert _query_preview({"inputs": {"query": ""}}) == "<empty query>"
+
+
+def test_query_preview_non_string_query_does_not_crash():
+    """inputs.query is schema-required to be a string, but adopt/diff run on
+    UI-authored examples before they're schema-validated."""
+    assert _query_preview({"inputs": {"query": None}}) == "<empty query>"
+    assert _query_preview({"inputs": {"query": 42}}) == "42"
+
+
+def test_scenario_id_partition_treats_non_int_as_unlabeled():
+    """A non-int scenario_id (e.g. a stray string from hand-edited JSON) must not be
+    trusted as a dict key downstream, so it's bucketed as unlabeled instead."""
+    non_int = {"metadata": {"scenario_id": "7"}, "inputs": {}, "outputs": {}}
+    by_id, unlabeled = ScenarioId.partition([_make_scenario(3), non_int])
+    assert by_id == {3: _make_scenario(3)}
+    assert unlabeled == [non_int]
+
+
+def test_adopt_metadata_derives_tags_from_inputs():
+    record = {"metadata": {}, "inputs": {"city": "Eugene", "state": "OR"}}
+    assert _adopt_metadata(record, 12) == {
+        "city": "Eugene",
+        "tags": ["city-Eugene", "state-OR"],
+        "state": "OR",
+        "scenario_id": 12,
+        "dataset_split": ["base"],
+    }
+
+
+def test_adopt_metadata_null_city_tagged_as_none():
+    record = {"metadata": {}, "inputs": {"city": None, "state": "OR"}}
+    meta = _adopt_metadata(record, 1)
+    assert meta["city"] is None
+    assert meta["tags"] == ["city-None", "state-OR"]
+
+
+def test_adopt_metadata_preserves_existing_dataset_split():
+    record = {"metadata": {"dataset_split": ["train"]}, "inputs": {"state": "OR"}}
+    assert _adopt_metadata(record, 1)["dataset_split"] == ["train"]
+
+
+def test_adopt_metadata_preserves_unknown_keys():
+    """Metadata keys the UI already set that adoption doesn't compute should survive,
+    not be dropped by rebuilding the dict from scratch."""
+    record = {
+        "metadata": {"reviewer": "jdoe", "notes": "flagged for follow-up"},
+        "inputs": {"city": "Eugene", "state": "OR"},
+    }
+    meta = _adopt_metadata(record, 5)
+    assert meta["reviewer"] == "jdoe"
+    assert meta["notes"] == "flagged for follow-up"
+    assert meta["scenario_id"] == 5
+
+
+def test_adopt_warnings_flags_empty_query():
+    record = {"inputs": {"query": "  "}, "outputs": {"reference_conversation": []}}
+    assert any("query is empty" in w for w in _adopt_warnings(record))
+
+
+def test_adopt_warnings_flags_blank_messages():
+    record = {
+        "inputs": {"query": "real question", "state": "OR"},
+        "outputs": {
+            "reference_conversation": [
+                {"type": "human", "content": ""},
+                {"type": "human", "content": "real question"},
+            ]
+        },
+    }
+    warnings = _adopt_warnings(record)
+    assert len(warnings) == 1
+    assert "1 reference_conversation message(s) have empty content" in warnings[0]
+
+
+def test_adopt_warnings_handles_structured_content_without_crashing():
+    """A message's content may be a list of content blocks (as real chat traces
+    produce) rather than a plain string; this must not raise AttributeError."""
+    record = {
+        "inputs": {"query": "real question", "state": "OR"},
+        "outputs": {
+            "reference_conversation": [
+                {"type": "ai", "content": [{"type": "text", "text": "an answer"}]},
+                {"type": "ai", "content": [{"type": "text", "text": ""}]},
+            ]
+        },
+    }
+    warnings = _adopt_warnings(record)
+    assert any(
+        "1 reference_conversation message(s) have empty content" in w for w in warnings
+    )
+
+
+def test_adopt_warnings_clean_example():
+    record = {
+        "inputs": {"query": "q", "state": "OR"},
+        "outputs": {"reference_conversation": [{"type": "human", "content": "q"}]},
+    }
+    assert _adopt_warnings(record) == []
+
+
+def test_adopt_warnings_flags_non_list_reference_conversation():
+    """A malformed (non-list) reference_conversation warns instead of crashing —
+    this is exactly the kind of unvalidated UI-authored content the function
+    exists to flag."""
+    record = {
+        "inputs": {"query": "q", "state": "OR"},
+        "outputs": {"reference_conversation": "oops not a list"},
+    }
+    warnings = _adopt_warnings(record)
+    assert any("reference_conversation is not a list" in w for w in warnings)
+
+
+def test_adopt_warnings_flags_schema_invalid_metadata():
+    """A missing/invalid state (never a valid enum value) surfaces as a warning."""
+    record = {
+        "inputs": {"query": "q"},
+        "outputs": {"reference_conversation": [{"type": "human", "content": "q"}]},
+    }
+    warnings = _adopt_warnings(record)
+    assert any("schema-invalid" in w for w in warnings)
+
+
+# ── cmd_example_adopt ─────────────────────────────────────────────────────────
+
+
+def _adopt_client(examples):
+    mock_client = MagicMock()
+    mock_client.read_dataset.return_value = MagicMock(id=uuid4())
+    mock_client.list_examples.return_value = examples
+    return mock_client
+
+
+def _adopt_args(**overrides):
+    args = MagicMock()
+    args.dataset = "my-ds"
+    args.start_id = None
+    args.dry_run = False
+    for k, v in overrides.items():
+        setattr(args, k, v)
+    return args
+
+
+def test_cmd_example_adopt_assigns_next_ids_in_creation_order(capsys):
+    labeled = _make_remote_example(6)
+    labeled.inputs = {"query": "old", "city": None, "state": "OR"}
+    labeled.outputs = {}
+    labeled.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    newer = _make_unlabeled_remote_example(
+        "second", created_at=datetime(2026, 3, 1, tzinfo=timezone.utc)
+    )
+    older = _make_unlabeled_remote_example(
+        "first", created_at=datetime(2026, 2, 1, tzinfo=timezone.utc)
+    )
+
+    mock_client = _adopt_client([labeled, newer, older])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_adopt(_adopt_args())
+
+    assigned = {
+        c.kwargs["example_id"]: c.kwargs["metadata"]["scenario_id"]
+        for c in mock_client.update_example.call_args_list
+    }
+    assert assigned == {older.id: 7, newer.id: 8}
+    out = capsys.readouterr().out
+    assert "Assigned scenario_id=7: first" in out
+    assert "Assigned scenario_id=8: second" in out
+    assert "Assigned 2 scenario_id(s)" in out
+
+
+def test_cmd_example_adopt_leaves_labeled_examples_alone(capsys):
+    labeled = _make_remote_example(3)
+    labeled.inputs = {"query": "q", "city": None, "state": "OR"}
+    labeled.outputs = {}
+    labeled.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    mock_client = _adopt_client([labeled])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_adopt(_adopt_args())
+
+    mock_client.update_example.assert_not_called()
+    assert "No unlabeled examples" in capsys.readouterr().out
+
+
+def test_cmd_example_adopt_dry_run_writes_nothing(capsys):
+    mock_client = _adopt_client([_make_unlabeled_remote_example()])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_adopt(_adopt_args(dry_run=True))
+
+    mock_client.update_example.assert_not_called()
+    out = capsys.readouterr().out
+    assert "Would assign scenario_id=0" in out
+    assert "dataset pull" not in out
+
+
+def test_cmd_example_adopt_honours_start_id(capsys):
+    mock_client = _adopt_client([_make_unlabeled_remote_example()])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_adopt(_adopt_args(start_id=42))
+
+    meta = mock_client.update_example.call_args.kwargs["metadata"]
+    assert meta["scenario_id"] == 42
+
+
+def test_cmd_example_adopt_start_id_collision_aborts(capsys):
+    """A --start-id that would reuse an existing scenario_id must fail loudly,
+    before writing anything, rather than silently overwriting that example."""
+    labeled = _make_remote_example(42)
+    labeled.inputs = {"query": "q", "city": None, "state": "OR"}
+    labeled.outputs = {}
+    labeled.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    mock_client = _adopt_client([labeled, _make_unlabeled_remote_example()])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        with pytest.raises(SystemExit):
+            cmd_example_adopt(_adopt_args(start_id=42))
+
+    mock_client.update_example.assert_not_called()
+    assert "collide" in capsys.readouterr().err
+
+
+def test_cmd_example_adopt_writes_metadata_only(capsys):
+    """Inputs and outputs are never touched, only metadata."""
+    ex = _make_unlabeled_remote_example(city=None)
+    mock_client = _adopt_client([ex])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_adopt(_adopt_args())
+
+    kwargs = mock_client.update_example.call_args.kwargs
+    assert set(kwargs) == {"example_id", "metadata"}
+    assert kwargs["metadata"]["tags"] == ["city-None", "state-OR"]
+
+
+def test_cmd_example_adopt_warns_on_suspect_content(capsys):
+    ex = _make_unlabeled_remote_example(query="")
+    ex.outputs = {"reference_conversation": [{"type": "human", "content": ""}]}
+    mock_client = _adopt_client([ex])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_adopt(_adopt_args())
+
+    err = capsys.readouterr().err
+    assert "inputs.query is empty" in err
+    assert "have empty content" in err
+    # The example is still adopted; the warning is advisory.
+    mock_client.update_example.assert_called_once()
+
+
+def test_cmd_example_adopt_tolerates_missing_created_at(capsys):
+    ex = _make_unlabeled_remote_example()
+    ex.created_at = None
+    mock_client = _adopt_client([ex])
+    with patch("evaluate.langsmith_dataset.make_client", return_value=mock_client):
+        cmd_example_adopt(_adopt_args())
+
+    mock_client.update_example.assert_called_once()
+
+
+def test_build_parser_example_adopt_defaults():
+    args = build_parser().parse_args(["example", "adopt"])
+    assert args.func is cmd_example_adopt
+    assert args.dataset == "tenant-legal-qa-scenarios"
+    assert args.start_id is None
+    assert args.dry_run is False
+
+
+def test_build_parser_example_adopt_flags():
+    args = build_parser().parse_args(
+        ["example", "adopt", "other-ds", "--start-id", "9", "--dry-run"]
+    )
+    assert args.dataset == "other-ds"
+    assert args.start_id == 9
+    assert args.dry_run is True
 
 
 # ── property-based tests ───────────────────────────────────────────────────────
@@ -2271,9 +3047,15 @@ def test_render_transcript_empty_messages():
 # ── cmd_experiment_markdown ────────────────────────────────────────────────────
 
 
+# A fixed run id with hex letters in every group. The markdown export is PII-scanned
+# and a random uuid4 occasionally reads as a card number (long digit runs joined by
+# hyphens), which made the "no PII warning" test flaky.
+_MD_RUN_ID = UUID("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d")
+
+
 def _make_md_run(messages, city=None, state="or", start_time=None):
     r = MagicMock()
-    r.id = uuid4()
+    r.id = _MD_RUN_ID
     r.inputs = {"city": city, "state": state, "messages": messages}
     r.start_time = start_time or datetime(2026, 6, 20, tzinfo=timezone.utc)
     return r
@@ -2472,3 +3254,135 @@ def test_cmd_experiment_markdown_no_pii_warning_when_clean(tmp_path, capsys):
         cmd_experiment_markdown(_md_args(out))
 
     assert "may contain PII" not in capsys.readouterr().err
+
+
+def test_scenario_id_parse_accepts_int_enum_member():
+    """An IntEnum member parses to a ScenarioId rather than raising, honoring parse's contract that it never raises for an unusable value."""
+
+    class _Scenario(enum.IntEnum):
+        EVICTION = 7
+
+    parsed = ScenarioId.parse(_Scenario.EVICTION)
+    assert parsed == 7
+    assert type(parsed) is ScenarioId
+
+
+def test_adopt_warnings_validates_supplied_metadata():
+    """_adopt_warnings validates the caller-supplied metadata object, not the fallback.
+
+    The previous version asserted only isinstance(..., list), which an empty list
+    satisfies - so it passed whether or not the schema check ran at all.
+    """
+    example = {"inputs": {"query": "Can my landlord raise rent mid-lease?"}}
+
+    # {"scenario_id": 42} is missing city, state, tags and dataset_split, all of
+    # which langsmith_example_schema.json marks required, so the schema pass must
+    # produce warnings naming them.
+    supplied = _adopt_warnings(example, None, {"scenario_id": 42})
+    assert any("schema-invalid" in w for w in supplied)
+    for missing in ("city", "state", "tags", "dataset_split"):
+        assert any(missing in w for w in supplied), missing
+
+    # Omitting the argument falls back to _adopt_metadata(example, scenario_id=0),
+    # which builds a different metadata object - so the two calls must not produce
+    # the same warnings. That difference is what proves the supplied object is the
+    # one being validated.
+    fallback = _adopt_warnings(example)
+    assert supplied != fallback
+
+
+def test_scenario_id_is_unlabeled():
+    """is_unlabeled reports whether an example carries an integer scenario_id without callers decoding sort_key's private tuple encoding."""
+
+    class _Example:
+        def __init__(self, metadata):
+            self.metadata = metadata
+
+    assert ScenarioId.is_unlabeled(_Example({})) is True
+    assert ScenarioId.is_unlabeled(_Example(None)) is True
+    assert ScenarioId.is_unlabeled(_Example({"scenario_id": 3})) is False
+
+
+def test_query_text_coerces_non_string_and_missing_values():
+    """_query_text stringifies a non-string inputs.query and returns the empty string for a falsy or absent one, so callers can test emptiness without handling None."""
+    assert _query_text({"inputs": {"query": "  spaced  "}}) == "spaced"
+    assert _query_text({"inputs": {"query": 42}}) == "42"
+    assert _query_text({"inputs": {"query": None}}) == ""
+    assert _query_text({}) == ""
+
+
+def test_cmd_dataset_validate_rejects_duplicate_scenario_ids(tmp_path, capsys):
+    """Two records sharing a scenario_id fail validation, naming both line numbers."""
+    from evaluate.langsmith_dataset import DEFAULT_SCHEMA
+
+    f = tmp_path / "data.jsonl"
+    f.write_text(
+        "\n".join(
+            json.dumps(r)
+            for r in (
+                _make_valid_record(scenario_id=1),
+                _make_valid_record(scenario_id=2),
+                _make_valid_record(scenario_id=1),
+            )
+        )
+        + "\n"
+    )
+
+    args = MagicMock()
+    args.file = f
+    args.schema = DEFAULT_SCHEMA
+
+    with pytest.raises(SystemExit) as exc:
+        cmd_dataset_validate(args)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "duplicate scenario_id 1" in err
+    assert "Line 3" in err
+    assert "line 1" in err
+
+
+def test_cmd_dataset_validate_accepts_distinct_scenario_ids(tmp_path, capsys):
+    """The duplicate check must not fire on the happy path."""
+    from evaluate.langsmith_dataset import DEFAULT_SCHEMA
+
+    f = tmp_path / "data.jsonl"
+    f.write_text(
+        "\n".join(
+            json.dumps(r)
+            for r in (
+                _make_valid_record(scenario_id=1),
+                _make_valid_record(scenario_id=2),
+            )
+        )
+        + "\n"
+    )
+
+    args = MagicMock()
+    args.file = f
+    args.schema = DEFAULT_SCHEMA
+
+    cmd_dataset_validate(args)
+    assert "valid" in capsys.readouterr().out
+
+
+def test_cmd_dataset_validate_ignores_records_without_a_scenario_id(tmp_path, capsys):
+    """Two records that both lack a parseable scenario_id are not duplicates of each other."""
+    from evaluate.langsmith_dataset import DEFAULT_SCHEMA
+
+    unlabeled = _make_valid_record(scenario_id=1)
+    del unlabeled["metadata"]["scenario_id"]
+
+    f = tmp_path / "data.jsonl"
+    f.write_text("\n".join(json.dumps(r) for r in (unlabeled, dict(unlabeled))) + "\n")
+
+    args = MagicMock()
+    args.file = f
+    args.schema = DEFAULT_SCHEMA
+
+    try:
+        cmd_dataset_validate(args)
+    except SystemExit:
+        # The records may fail the JSON schema's required-property check; what must NOT
+        # happen is a duplicate-scenario_id report.
+        pass
+    assert "duplicate scenario_id" not in capsys.readouterr().err

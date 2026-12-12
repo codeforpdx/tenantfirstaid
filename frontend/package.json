@@ -8,10 +8,12 @@
     "generate-types": "mkdir -p src/types && uv run --directory ../backend python scripts/generate_types.py | json2ts --unreachableDefinitions --additionalProperties false > src/types/models.ts",
     "generate-referrals": "mkdir -p src/generated && uv run --directory ../backend python scripts/generate_referrals.py > src/generated/referrals.ts",
     "generate-frontend-assets": "npm run generate-types && npm run generate-referrals",
-    "build": "npm run generate-frontend-assets && tsc -b && vite build",
+    "build": "npm run generate-frontend-assets && npm run build:only",
+    "build:only": "tsc -b && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint .",
     "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "preview": "vite preview",
     "test": "vitest",
     "test:coverage": "vitest run --coverage"
@@ -21,7 +23,6 @@
     "@tailwindcss/vite": "^4.1.6",
     "@tanstack/react-query": "^5.77.2",
     "clsx": "^2.1.1",
-    "dompurify": "^3.3.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "react-markdown": "^10.1.0",
@@ -36,7 +37,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
-    "@vitest/coverage-v8": "^4.0.15",
+    "@vitest/coverage-v8": "^5.1.1",
     "eslint": "^9.22.0",
     "eslint-config-prettier": "^10.1.5",
     "eslint-plugin-react-hooks": "^5.2.0",
@@ -47,7 +48,10 @@
     "prettier": "^3.6.2",
     "typescript": "~5.7.2",
     "typescript-eslint": "^8.26.1",
-    "vite": "^6.3.1",
-    "vitest": "^4.0.1"
+    "vite": "^6.4.6",
+    "vitest": "^5.1.1"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }

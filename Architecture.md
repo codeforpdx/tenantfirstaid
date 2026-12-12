@@ -104,7 +104,7 @@ frontend/
 │   │   └── useLetterContent.tsx    # State management for letter generation
 │   ├── generated/                  # Auto-generated frontend data (gitignored)
 │   │   └── referrals.ts            # Validated referral catalog bundled by Vite
-│   ├── types/                      # Auto-generated TypeScript types (gitignored) — do not edit manually, re-run `mise run generate-frontend-assets` or `npm run generate-frontend-assets`
+│   ├── types/                      # Auto-generated TypeScript types (gitignored) — do not edit manually, re-run `mise run //frontend:generate-frontend-assets` to regenerate (this splices the backend's `uv` onto the frontend's `PATH`)
 │   │   └── models.ts                  # All exported types: ResponseChunk, Location, OregonCity, UsaState, chunk interfaces
 │   ├── layouts/                    # Layouts
 │   │   └── PageLayout.tsx          # Layout for pages
@@ -139,6 +139,7 @@ frontend/
 │   │   │   │   └── NavbarMenuButton.tsx # Navigation component
 │   │   │   ├── BackLink.tsx        # Navigation component
 │   │   │   ├── BeaverIcon.tsx      # Oregon-themed icon
+│   │   │   ├── DevicePrivacyGuard.tsx # Public/private device prompt and idle session clearing
 │   │   │   ├── DisclaimerLayout.tsx  # Layout for disclaimer components
 │   │   │   ├── FeatureSnippet.tsx  # Features and references component
 │   │   │   ├── FeaturesPanel.tsx   # Collapsible Features sidebar
@@ -151,14 +152,15 @@ frontend/
 │   │   └── utils/
 │   │       ├── buildLocationPrefix.ts # Helper function for location prefix
 │   │       ├── scrolling.ts        # Helper function for window scrolling
-│   │       ├── dompurify.ts        # Helper function for sanitizing text
 │   │       ├── formatLocation.ts   # Formats OregonCity/UsaState into a display string (e.g. "Portland, OR")
-│   │       └── reloadPage.ts       # Wrapper around window.location.reload()
+│   │       ├── reloadPage.ts       # Wrapper around window.location.reload()
+│   │       └── storage.ts          # Error-safe sessionStorage read/write/remove helpers
 │   └── tests/                     # Testing suite
 │   │   ├── components/            # Component testing
 │   │   │   ├── About.test.tsx     # About component testing
 │   │   │   ├── FeaturesPanel.test.tsx # FeaturesPanel toggle testing
 │   │   │   ├── ChatDisclaimer.test.tsx # ChatDisclaimer component testing
+│   │   │   ├── DevicePrivacyGuard.test.tsx # DevicePrivacyGuard component testing
 │   │   │   ├── HousingContext.test.tsx # HousingContext component testing
 │   │   │   ├── InitializationForm.test.tsx # InitializationForm component testing
 │   │   │   ├── Letter.test.tsx    # Letter component testing
@@ -166,6 +168,7 @@ frontend/
 │   │   │   ├── LoadingPage.test.tsx # LoadingPage component testing
 │   │   │   ├── MessageContainer.test.tsx # MessageContainer component testing
 │   │   │   ├── MessageContent.test.tsx # MessageContent component testing
+│   │   │   ├── MessagePersistence.test.tsx # Chat message sessionStorage persistence testing
 │   │   │   ├── MessageWindow.test.tsx # MessageWindow component testing
 │   │   │   ├── PageLayout.test.tsx # PageLayout component testing
 │   │   │   └── PageSection.test.tsx # PageSection component testing
@@ -173,7 +176,6 @@ frontend/
 │   │   │   ├── useLetterContent.test.tsx # useLetterContent testing
 │   │   │   └── useMessages.test.ts # useMessages testing
 │   │   └── utils/                  # Utility function testing
-│   │       ├── dompurify.test.ts   # dompurify testing
 │   │       ├── exportHelper.test.ts # exportHelper testing
 │   │       ├── feedbackHelper.test.ts # feedbackHelper testing
 │   │       ├── letterHelper.test.ts # letterHelper testing
