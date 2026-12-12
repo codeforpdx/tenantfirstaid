@@ -77,9 +77,9 @@ reading paths (new reader, backend contributor, corpus operator):
 
 The frontend is a modern React application built with TypeScript and Vite. It provides a clean, accessible chat interface for users to interact with the legal advice chatbot.
 
-**Client-Side Message Persistence:** `useMessages` accepts an optional `storageKey`. Chat and letter pages supply a key on both public and private devices. When given, the hook restores messages from `sessionStorage` and persists completed conversation history so it survives refresh. The persistence effect depends on the persistable message subset, so incomplete streaming updates do not re-serialize or rewrite unchanged history. On chat restore, a trailing unanswered user question receives a UI-only interruption notice asking the user to send it again. The notice is excluded from storage and backend history. On letter restore, any completed AI response suppresses automatic regeneration and the generation dialog, even if it contains no letter chunk; an interrupted initial response still retries. Chat keys include jurisdiction (`chat_messages:<jurisdiction>`); letter keys include jurisdiction and referring org (`letter_messages:<jurisdiction>,<org>`). Changing the chat storage key resets messages and aborts old requests; letter remounts on jurisdiction/org changes. On public devices, stored messages are removed when the inactivity warning expires.
+**Client-Side Message Persistence:** `useMessages` accepts an optional `storageKey`. Chat and letter pages supply one only on devices marked private (`privateDeviceStorageKey`), because browsers restore a closed tab's `sessionStorage` on reopen; public devices keep messages in memory only. When given, the hook restores messages from `sessionStorage` and persists completed conversation history so it survives refresh. The persistence effect depends on the persistable message subset, so incomplete streaming updates do not re-serialize or rewrite unchanged history. A stream that ends without `end_of_stream` but with visible text is still saved. On restore, a trailing unanswered user question receives a UI-only interruption notice (chat and letter), excluded from storage and backend history. On letter restore, a completed AI response suppresses regeneration and the generation dialog, unless the current issue description is non-empty and absent from the stored prompt, in which case a new letter is generated. Chat keys include jurisdiction (`chat_messages:<jurisdiction>`); letter keys include jurisdiction and referring org (`letter_messages:<jurisdiction>,<org>`). Both pages remount when their key changes, which aborts in-flight requests; Clear also aborts them.
 
-**Device Privacy:** `DevicePrivacyGuard` stays mounted at the root and prompts for a device choice only on chat and letter routes. The choice is saved in `sessionStorage` when possible. On public devices, five minutes without user activity opens a 120-second warning that continues across route navigation. No idle clearing runs before a choice or on private devices. If the warning expires, the guard removes the device-privacy choice and all `chat_messages:*` and `letter_messages:*` entries from `sessionStorage`, then attempts to close the page and redirects to the home page when the browser blocks scripted closing. Cleanup is intentionally limited to Tenant First Aid's known keys so other applications' session data is not removed.
+**Device Privacy:** `DevicePrivacyGuard` stays mounted at the root and prompts for a device choice only on chat and letter routes. The choice is saved in `sessionStorage` when possible. On public devices, five minutes without user activity opens a 120-second warning that continues across route navigation. No idle clearing runs before a choice or on private devices. If the warning expires, the guard clears the origin's `sessionStorage` (it is per-origin, so other sites are unaffected), then attempts to close the page and redirects to the home page when the browser blocks scripted closing. `DeviceTypeControl` in the message window shows the current choice and lets the user change it; changing clears all of the origin's `sessionStorage`, then reloads, so a later user can't switch types to keep or reveal an earlier conversation.
 
 ### Directory/File Structure
 
@@ -140,6 +140,7 @@ frontend/
 │   │   │   ├── BackLink.tsx        # Navigation component
 │   │   │   ├── BeaverIcon.tsx      # Oregon-themed icon
 │   │   │   ├── DevicePrivacyGuard.tsx # Public/private device prompt and idle session clearing
+│   │   │   ├── DeviceTypeControl.tsx # Shows and changes the device choice (clears sessionStorage)
 │   │   │   ├── DisclaimerLayout.tsx  # Layout for disclaimer components
 │   │   │   ├── FeatureSnippet.tsx  # Features and references component
 │   │   │   ├── FeaturesPanel.tsx   # Collapsible Features sidebar
@@ -152,6 +153,7 @@ frontend/
 │   │   └── utils/
 │   │       ├── buildLocationPrefix.ts # Helper function for location prefix
 │   │       ├── scrolling.ts        # Helper function for window scrolling
+│   │       ├── devicePrivacy.ts    # Device choice storage helpers
 │   │       ├── formatLocation.ts   # Formats OregonCity/UsaState into a display string (e.g. "Portland, OR")
 │   │       ├── reloadPage.ts       # Wrapper around window.location.reload()
 │   │       └── storage.ts          # Error-safe sessionStorage read/write/remove helpers
@@ -161,6 +163,7 @@ frontend/
 │   │   │   ├── FeaturesPanel.test.tsx # FeaturesPanel toggle testing
 │   │   │   ├── ChatDisclaimer.test.tsx # ChatDisclaimer component testing
 │   │   │   ├── DevicePrivacyGuard.test.tsx # DevicePrivacyGuard component testing
+│   │   │   ├── DeviceTypeControl.test.tsx # DeviceTypeControl component testing
 │   │   │   ├── HousingContext.test.tsx # HousingContext component testing
 │   │   │   ├── InitializationForm.test.tsx # InitializationForm component testing
 │   │   │   ├── Letter.test.tsx    # Letter component testing
