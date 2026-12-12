@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import MessageWindow from "../../pages/Chat/components/MessageWindow";
@@ -47,6 +47,8 @@ describe("MessageWindow component", () => {
     new HumanMessage({ content: "third message", id: "3" }),
   ];
 
+  afterEach(() => sessionStorage.clear());
+
   const defaultProps = {
     mode: "chat" as const,
     messages,
@@ -62,23 +64,6 @@ describe("MessageWindow component", () => {
     expect(screen.queryByText("first message")).toBeNull();
     expect(screen.queryByText("second message")).toBeNull();
     expect(screen.getByText("third message")).toBeInTheDocument();
-  });
-
-  it("shows the user's follow-up when a restored letter has no generated response", () => {
-    renderWithProviders(
-      <MessageWindow
-        {...defaultProps}
-        mode="letter"
-        messages={[
-          new HumanMessage({ content: "letter prompt", id: "1" }),
-          new HumanMessage({ content: "follow-up", id: "2" }),
-          new AIMessage({ content: "answer", id: "3" }),
-        ]}
-      />,
-    );
-
-    expect(screen.queryByText("letter prompt")).toBeNull();
-    expect(screen.getByText("follow-up")).toBeInTheDocument();
   });
 
   it("shows all messages on non-letter pages", () => {
@@ -112,33 +97,69 @@ describe("MessageWindow component", () => {
     ).toBeInTheDocument();
   });
 
-  it("delegates clearing to the provided callback", () => {
+  it("clears the draft, issue description, and messages when clearing", () => {
     const clearMessages = vi.fn();
-    renderWithProviders(
-      <MessageWindow {...defaultProps} clearMessages={clearMessages} />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "clear chat" }));
-
-    expect(clearMessages).toHaveBeenCalledTimes(1);
-  });
-
-  it("resets the issue description when clearing the chat", () => {
     renderWithProviders(
       <>
         <IssueDescriptionProbe />
-        <MessageWindow {...defaultProps} />
+        <MessageWindow {...defaultProps} clearMessages={clearMessages} />
       </>,
     );
-
-    const issueDescription = screen.getByTestId("issue-description-probe");
-    fireEvent.change(issueDescription, {
-      target: { value: "My previous housing issue" },
-    });
-    expect(issueDescription).toHaveValue("My previous housing issue");
+    const draft = screen.getByPlaceholderText("Type your message here...");
+    const issue = screen.getByTestId("issue-description-probe");
+    fireEvent.change(draft, { target: { value: "unsent draft" } });
+    fireEvent.change(issue, { target: { value: "My housing issue" } });
 
     fireEvent.click(screen.getByRole("button", { name: "clear chat" }));
 
-    expect(issueDescription).toHaveValue("");
+    expect(draft).toHaveValue("");
+    expect(issue).toHaveValue("");
+    expect(clearMessages).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps Clear available while a reply streams", async () => {
+    renderWithProviders(
+      <MessageWindow
+        {...defaultProps}
+        addMessage={() => new Promise(() => {})}
+      />,
+    );
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "question" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Switch to private" }),
+      ).toBeDisabled(),
+    );
+    expect(screen.getByRole("button", { name: "clear chat" })).toBeEnabled();
+  });
+
+  it.each([
+    ["a follow-up", {}, "Send"],
+    ["the first reply", { messages: [], isOngoing: false }, "enter chat"],
+  ])(
+    "disables changing the device type while %s streams",
+    async (_name, props, sendButton) => {
+      sessionStorage.setItem("device_privacy", "private");
+      renderWithProviders(
+        <MessageWindow
+          {...defaultProps}
+          {...props}
+          addMessage={() => new Promise(() => {})}
+        />,
+      );
+      const change = screen.getByRole("button", { name: "Switch to public" });
+      expect(change).toBeEnabled();
+
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "question" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: sendButton }));
+
+      await waitFor(() => expect(change).toBeDisabled());
+    },
+  );
 });

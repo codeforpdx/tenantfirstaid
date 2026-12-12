@@ -11,10 +11,8 @@ import DeviceTypeControl from "../../../shared/components/DeviceTypeControl";
 import clsx from "clsx";
 import useHousingContext from "../../../hooks/useHousingContext";
 
-type MessageWindowMode = "chat" | "letter";
-
 interface Props {
-  mode: MessageWindowMode;
+  mode: "chat" | "letter";
   messages: ChatMessage[];
   addMessage: (
     args: Location,
@@ -43,13 +41,12 @@ export default function MessageWindow({
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const { handleFormReset } = useHousingContext();
 
-  // Hide the letter prompt and its response, which is absent if generation failed.
-  const letterPageHiddenMessages = messages[1]?.type === "human" ? 1 : 2;
-  const displayedMessages =
-    mode === "letter" ? messages.slice(letterPageHiddenMessages) : messages;
+  // Hide the letter prompt and its initial generated response.
+  const displayedMessages = mode === "letter" ? messages.slice(2) : messages;
 
   const handleClearSession = () => {
     handleFormReset();
+    setInputValue("");
     clearMessages();
   };
 
@@ -129,9 +126,8 @@ export default function MessageWindow({
                 className={`
                   text-sm sm:text-base text-red-dark
                   border border-red-medium hover:border-red-dark
-                  hover:bg-red-light disabled:opacity-50`}
+                  hover:bg-red-light`}
                 onClick={handleClearSession}
-                disabled={isLoading}
                 aria-label={`clear ${mode}`}
                 title={mode === "chat" ? "Clear Chat" : "Clear Letter"}
               >
@@ -155,9 +151,10 @@ export default function MessageWindow({
           <InitializationForm
             addMessage={addMessage}
             setMessages={setMessages}
+            setIsLoading={setIsLoading}
           />
         ) : null}
-        <DeviceTypeControl />
+        <DeviceTypeControl disabled={isLoading} />
       </div>
     </>
   );

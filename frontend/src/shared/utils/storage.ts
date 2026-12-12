@@ -34,26 +34,26 @@ export function writeStorage(
   }
 }
 
-/**
- * Removes a sessionStorage value as best-effort persistence.
- * Storage failures are ignored.
- */
-export function removeSessionStorage(key: string): void {
+function trySessionStorage(fn: () => void): void {
   try {
-    sessionStorage.removeItem(key);
+    fn();
   } catch {
     // Ignored: callers treat persistence as best-effort.
   }
 }
 
-/**
- * Clears all sessionStorage for this origin as best-effort persistence.
- * Storage failures are ignored.
- */
+export function removeSessionStorage(key: string): void {
+  trySessionStorage(() => sessionStorage.removeItem(key));
+}
+
+export function removeSessionStorageByPrefix(...prefixes: string[]): void {
+  trySessionStorage(() => {
+    Object.keys(sessionStorage)
+      .filter((key) => prefixes.some((prefix) => key.startsWith(prefix)))
+      .forEach((key) => sessionStorage.removeItem(key));
+  });
+}
+
 export function clearSessionStorage(): void {
-  try {
-    sessionStorage.clear();
-  } catch {
-    // Ignored: callers treat persistence as best-effort.
-  }
+  trySessionStorage(() => sessionStorage.clear());
 }

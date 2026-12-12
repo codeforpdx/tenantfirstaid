@@ -50,30 +50,21 @@ describe("useMessages", () => {
     vi.restoreAllMocks();
   });
 
-  it("starts with empty messages when no storageKey is given", () => {
-    const { result } = renderHook(() => useMessages(), { wrapper });
-    expect(result.current.messages).toEqual([]);
-  });
-
-  it("starts with empty messages when storageKey has no entry", () => {
-    const { result } = renderHook(() => useMessages("test_key"), { wrapper });
-    expect(result.current.messages).toEqual([]);
-  });
-
   it("starts with empty messages when sessionStorage reads are blocked", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new DOMException("Access denied", "SecurityError");
     });
 
-    expect(() =>
-      renderHook(() => useMessages("test_key"), { wrapper }),
-    ).not.toThrow();
+    const { result } = renderHook(() => useMessages("test_key"), { wrapper });
+    expect(result.current.messages).toEqual([]);
   });
 
-  it("loads messages from sessionStorage on init", () => {
+  it("loads valid messages from sessionStorage on init", () => {
     const stored = [
       { type: "human", content: "hello", id: "1" },
       { type: "ai", content: "world", id: "2" },
+      { type: "ai", content: null, id: "3" },
+      "malformed",
     ];
     sessionStorage.setItem("test_key", JSON.stringify(stored));
 
@@ -116,25 +107,6 @@ describe("useMessages", () => {
     );
   });
 
-  it("does not persist an incomplete AI message", () => {
-    const { result } = renderHook(() => useMessages("test_key"), { wrapper });
-
-    act(() => {
-      result.current.setMessages([
-        new HumanMessage({ content: "hi", id: "1" }),
-        new AIMessage({
-          content: "partial answer",
-          id: "2",
-          additional_kwargs: { complete: false },
-        }),
-      ]);
-    });
-
-    expect(JSON.parse(sessionStorage.getItem("test_key") ?? "[]")).toEqual([
-      { type: "human", content: "hi", id: "1" },
-    ]);
-  });
-
   it("writes only when persistable history changes during streaming", () => {
     const { result } = renderHook(() => useMessages("test_key"), { wrapper });
     const writeSpy = vi.spyOn(Storage.prototype, "setItem");
@@ -147,11 +119,7 @@ describe("useMessages", () => {
       act(() => {
         result.current.setMessages([
           human,
-          new AIMessage({
-            content,
-            id: "2",
-            additional_kwargs: { complete: false },
-          }),
+          new AIMessage({ content, id: "2" }),
           { type: "ui", text: "Still working", id: "status" },
         ]);
       });
@@ -180,17 +148,6 @@ describe("useMessages", () => {
     expect(
       JSON.parse(sessionStorage.getItem("test_key") ?? "[]")[0].content,
     ).toBe("edited question");
-  });
-
-  it("does not repeatedly remove storage while only incomplete messages change", () => {
-    const { result } = renderHook(() => useMessages("test_key"), { wrapper });
-    const removeSpy = vi.spyOn(Storage.prototype, "removeItem");
-    for (const content of ["partial", "partial answer"]) {
-      act(() => {
-        result.current.setMessages([new AIMessage({ content, id: "1" })]);
-      });
-    }
-    expect(removeSpy).not.toHaveBeenCalled();
   });
 
   it("clearMessages resets state and removes the sessionStorage entry", () => {
@@ -223,63 +180,48 @@ describe("useMessages", () => {
     expect(result.current.messages).toEqual([]);
   });
 
-  it("aborts an in-flight request on unmount", async () => {
-    let capturedSignal: AbortSignal | undefined;
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation((_url, init) => {
-        capturedSignal = init?.signal ?? undefined;
-        return new Promise<Response>(() => {});
+  it.each(["unmount", "clearMessages", "a new request"])(
+    "aborts an in-flight request on %s",
+    async (trigger) => {
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockReturnValue(new Promise<Response>(() => {}));
+      const { result, unmount } = renderHook(() => useMessages("test_key"), {
+        wrapper,
       });
-    const { result, unmount } = renderHook(() => useMessages("test_key"), {
-      wrapper,
-    });
 
-    act(() => {
-      void result.current.addMessage({ city: "portland", state: "or" });
-    });
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
-    expect(capturedSignal?.aborted).toBe(false);
-
-    unmount();
-
-    expect(capturedSignal?.aborted).toBe(true);
-  });
-
-  it("clearMessages aborts an in-flight request", async () => {
-    let capturedSignal: AbortSignal | undefined;
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation((_url, init) => {
-        capturedSignal = init?.signal ?? undefined;
-        return new Promise<Response>(() => {});
+      act(() => {
+        void result.current.addMessage({ city: "portland", state: "or" });
       });
-    const { result } = renderHook(() => useMessages("test_key"), { wrapper });
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      const signal = fetchSpy.mock.calls[0][1]?.signal;
+      expect(signal?.aborted).toBe(false);
 
-    act(() => {
-      void result.current.addMessage({ city: "portland", state: "or" });
-    });
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
-    expect(capturedSignal?.aborted).toBe(false);
+      if (trigger === "unmount") unmount();
+      else if (trigger === "clearMessages")
+        act(() => result.current.clearMessages());
+      else
+        act(() => {
+          void result.current.addMessage({ city: "portland", state: "or" });
+        });
+
+      await waitFor(() => expect(signal?.aborted).toBe(true));
+    },
+  );
+
+  it("clearMessages removes every stored chat and letter history", () => {
+    const history = JSON.stringify([{ type: "human", content: "hi", id: "1" }]);
+    sessionStorage.setItem("chat_messages", history);
+    sessionStorage.setItem("letter_messages:portland,", history);
+    sessionStorage.setItem("letter_messages:eugene,org", history);
+    sessionStorage.setItem("device_privacy", "private");
+    const { result } = renderHook(
+      () => useMessages("letter_messages:portland,"),
+      { wrapper },
+    );
 
     act(() => result.current.clearMessages());
 
-    expect(capturedSignal?.aborted).toBe(true);
-  });
-
-  it("clearMessages without a storageKey only resets state", () => {
-    const { result } = renderHook(() => useMessages(), { wrapper });
-
-    act(() => {
-      result.current.setMessages([
-        new HumanMessage({ content: "hi", id: "1" }),
-      ]);
-    });
-
-    act(() => {
-      result.current.clearMessages();
-    });
-
-    expect(result.current.messages).toEqual([]);
+    expect(Object.keys(sessionStorage)).toEqual(["device_privacy"]);
   });
 });

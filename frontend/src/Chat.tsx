@@ -1,9 +1,6 @@
 import MessageWindow from "./pages/Chat/components/MessageWindow";
-import useMessages, {
-  appendInterruptedNotice,
-  CHAT_MESSAGES_STORAGE_PREFIX,
-} from "./hooks/useMessages";
-import { privateDeviceStorageKey } from "./shared/utils/devicePrivacy";
+import useMessages, { CHAT_MESSAGES_STORAGE_KEY } from "./hooks/useMessages";
+import { usePrivateStorageKey } from "./shared/utils/devicePrivacy";
 import useSyncJurisdiction from "./hooks/useSyncJurisdiction";
 import { useLetterContent } from "./hooks/useLetterContent";
 import ChatDisclaimer from "./pages/Chat/components/ChatDisclaimer";
@@ -12,14 +9,9 @@ import MessageContainer from "./shared/components/MessageContainer";
 import FeaturesPanel from "./shared/components/FeaturesPanel";
 import MobilePanel from "./shared/components/MobilePanel";
 import { Navigate, useParams } from "react-router-dom";
-import {
-  classifyStateSegment,
-  pathFor,
-  resolveJurisdiction,
-} from "./shared/utils/jurisdiction";
+import { classifyStateSegment, pathFor } from "./shared/utils/jurisdiction";
 import { DEFAULT_JURISDICTION } from "./shared/constants/jurisdictions";
 import clsx from "clsx";
-import { useEffect, useRef } from "react";
 
 /**
  * Routes /chat requests by classifying the :state segment: an out-of-state
@@ -28,7 +20,7 @@ import { useEffect, useRef } from "react";
  * states render ChatView.
  */
 export default function Chat() {
-  const { state: stateParam, city } = useParams();
+  const { state: stateParam } = useParams();
   const kind = classifyStateSegment(stateParam);
 
   if (kind === "out-of-state") {
@@ -45,28 +37,16 @@ export default function Chat() {
     return <Navigate to={pathFor("chat", DEFAULT_JURISDICTION)} replace />;
   }
 
-  // Stored history and the interruption check are per-mount.
-  return <ChatView key={resolveJurisdiction(stateParam, city).key} />;
+  return <ChatView />;
 }
 
 function ChatView() {
   useSyncJurisdiction();
-  const { state, city } = useParams();
-  const jurisdiction = resolveJurisdiction(state, city);
   const { addMessage, messages, setMessages, clearMessages } = useMessages(
-    privateDeviceStorageKey(
-      `${CHAT_MESSAGES_STORAGE_PREFIX}${jurisdiction.key}`,
-    ),
+    usePrivateStorageKey(CHAT_MESSAGES_STORAGE_KEY),
   );
   const isOngoing = messages.length > 0;
   const { letterContent } = useLetterContent(messages);
-  const hasCheckedRestoredMessages = useRef(false);
-
-  useEffect(() => {
-    if (hasCheckedRestoredMessages.current) return;
-    hasCheckedRestoredMessages.current = true;
-    setMessages(appendInterruptedNotice);
-  }, [setMessages]);
 
   return (
     <div className="min-h-full lg:h-full w-full flex flex-col lg:flex-row transition-all duration-300 lg:relative lg:bg-paper-background">

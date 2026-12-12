@@ -1,6 +1,16 @@
 import { AIMessage } from "@langchain/core/messages";
 import type { Location } from "../../../types/models";
-import type { ChatMessage, UiMessage } from "../../../shared/types/messages";
+import type { ChatMessage } from "../../../shared/types/messages";
+import { deserializeAiMessage } from "../../../hooks/useMessages";
+
+function isWholeJsonLine(line: string): boolean {
+  try {
+    JSON.parse(line);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Options for streaming AI responses into the chat message list.
@@ -13,6 +23,8 @@ export interface StreamTextOptions {
   housingLocation: Location;
   setIsLoading?: React.Dispatch<React.SetStateAction<boolean>>;
   onDone?: () => void;
+  /** Save a reply cut off mid-stream as complete. Defaults to true. */
+  savePartialOnDrop?: boolean;
 }
 
 /**
@@ -28,6 +40,7 @@ async function streamText({
   housingLocation,
   setIsLoading,
   onDone,
+  savePartialOnDrop = true,
 }: StreamTextOptions): Promise<void> {
   const botMessageId = (Date.now() + 1).toString();
 
@@ -36,25 +49,26 @@ async function streamText({
   // Add empty bot message immediately so "Typing..." appears before the API responds.
   setMessages((prev) => [
     ...prev,
-    new AIMessage({
-      content: "",
-      id: botMessageId,
-      additional_kwargs: { complete: false },
-    }),
+    new AIMessage({ content: "", id: botMessageId }),
   ]);
+
+  // Replacing in place is a no-op if the conversation was cleared meanwhile.
+  const replaceBot = (msg: ChatMessage) =>
+    setMessages((prev) =>
+      prev.map((item) => (item.id === botMessageId ? msg : item)),
+    );
+  const setBotError = () =>
+    replaceBot({
+      type: "ui",
+      text: "Sorry, I encountered an error. Please try again.",
+      id: botMessageId,
+    });
 
   try {
     const reader = await addMessage(housingLocation);
     if (!reader) {
       console.error("Stream reader is unavailable");
-      const nullReaderError: UiMessage = {
-        type: "ui",
-        text: "Sorry, I encountered an error. Please try again.",
-        id: botMessageId,
-      };
-      setMessages((prev) =>
-        prev.map((msg) => (msg.id === botMessageId ? nullReaderError : msg)),
-      );
+      setBotError();
       return;
     }
     const decoder = new TextDecoder();
@@ -63,16 +77,12 @@ async function streamText({
     let receivedDone = false;
 
     const markBotMessageComplete = () =>
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === botMessageId && msg.type === "ai"
-            ? new AIMessage({
-                content: msg.content,
-                id: botMessageId,
-                additional_kwargs: { complete: true },
-              })
-            : msg,
-        ),
+      replaceBot(
+        new AIMessage({
+          content: fullText,
+          id: botMessageId,
+          additional_kwargs: { complete: true },
+        }),
       );
 
     const processLines = (lines: string[]) => {
@@ -91,27 +101,23 @@ async function streamText({
             // Not JSON — fall through and append as-is.
           }
           fullText += processedText + "\n";
-          const botMessage = new AIMessage({
-            content: fullText,
-            id: botMessageId,
-            additional_kwargs: { complete: false },
-          });
-          setMessages((prev) =>
-            prev.map((msg) => (msg.id === botMessageId ? botMessage : msg)),
-          );
+          replaceBot(new AIMessage({ content: fullText, id: botMessageId }));
         });
     };
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) {
-        if (buffer.trim() !== "") processLines([buffer]);
+        // A dropped connection can cut the last line mid-JSON: keep it only if whole.
+        if (isWholeJsonLine(buffer)) processLines([buffer]);
         if (!receivedDone) {
           console.warn(
             "Stream ended without a done chunk — possible dropped connection",
           );
-          // Keep what the user already saw in saved history.
-          if (fullText !== "") markBotMessageComplete();
+          // Keep any answer the user already saw in saved history.
+          if (savePartialOnDrop && deserializeAiMessage(fullText).trim()) {
+            markBotMessageComplete();
+          }
         }
         return;
       }
@@ -124,19 +130,16 @@ async function streamText({
     }
   } catch (error) {
     // Cancelled on purpose (Clear or leaving the page): nothing to report.
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "name" in error &&
+      error.name === "AbortError"
+    ) {
       return;
     }
     console.error("Error:", error);
-    const errorMessage: UiMessage = {
-      type: "ui",
-      text: "Sorry, I encountered an error. Please try again.",
-      id: botMessageId,
-    };
-    // Replacing in place is a no-op if the conversation was cleared meanwhile.
-    setMessages((prev) =>
-      prev.map((msg) => (msg.id === botMessageId ? errorMessage : msg)),
-    );
+    setBotError();
   } finally {
     setIsLoading?.(false);
   }

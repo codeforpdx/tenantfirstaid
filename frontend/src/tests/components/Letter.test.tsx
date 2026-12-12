@@ -39,7 +39,7 @@ vi.mock("../../hooks/useMessages", async (importOriginal) => ({
 }));
 
 vi.mock("../../hooks/useLetterContent", () => ({
-  useLetterContent: vi.fn(),
+  useLetterContent: () => ({ letterContent: "" }),
 }));
 
 vi.mock("../../pages/Chat/components/MessageWindow", () => ({
@@ -56,13 +56,11 @@ vi.mock("../../shared/utils/reloadPage", () => ({
 
 import * as streamHelper from "../../pages/Chat/utils/streamHelper";
 import useMessages from "../../hooks/useMessages";
-import { useLetterContent } from "../../hooks/useLetterContent";
 import { reloadPage } from "../../shared/utils/reloadPage";
 import HousingContextProvider from "../../contexts/HousingContext";
 
 let mockStreamText: ReturnType<typeof vi.fn>;
 let mockUseMessages: ReturnType<typeof vi.fn>;
-let mockUseLetterContent: ReturnType<typeof vi.fn>;
 let mockReloadPage: ReturnType<typeof vi.fn>;
 
 const renderLetter = async (initialEntry = "/letter/or/portland?org=org") => {
@@ -82,15 +80,22 @@ const renderLetter = async (initialEntry = "/letter/or/portland?org=org") => {
 };
 
 describe("Letter component - effect orchestration", () => {
+  const completedLetter = [
+    new HumanMessage({ content: "Prompt", id: "1" }),
+    new AIMessage({
+      content: "Letter",
+      id: "2",
+      additional_kwargs: { complete: true },
+    }),
+  ];
+
   beforeEach(() => {
     mockStreamText = vi.mocked(streamHelper.streamText);
     mockUseMessages = vi.mocked(useMessages);
-    mockUseLetterContent = vi.mocked(useLetterContent);
     mockReloadPage = vi.mocked(reloadPage);
 
     mockStreamText.mockClear();
     mockStreamText.mockResolvedValue(undefined);
-    mockUseLetterContent.mockReturnValue({ letterContent: "" });
 
     mockUseMessages.mockReturnValue({
       addMessage: vi.fn(),
@@ -139,6 +144,7 @@ describe("Letter component - effect orchestration", () => {
         addMessage: mockAddMessage,
         setMessages: mockSetMessages,
         housingLocation: { state: "or", city: "portland" },
+        savePartialOnDrop: false,
       }),
     );
   });
@@ -160,56 +166,27 @@ describe("Letter component - effect orchestration", () => {
     });
   });
 
-  it.each([
-    [
-      "a letter",
-      '{"type":"letter","content":"Dear Landlord,"}\n',
-      "Dear Landlord,",
-    ],
-    [
-      "no letter",
-      '{"type":"text","content":"Please describe the issue."}\n',
-      "",
-    ],
-  ])(
-    "restores a completed response with %s without generating again",
-    async (_name, content, letterContent) => {
-      const mockSetMessages = vi.fn();
-      const messages = [
-        new HumanMessage({ content: "Generate my letter", id: "1" }),
-        new AIMessage({
-          content,
-          id: "2",
-          additional_kwargs: { complete: true },
-        }),
-      ];
-      mockUseMessages.mockReturnValue({
-        addMessage: vi.fn(),
-        messages,
-        setMessages: mockSetMessages,
-        clearMessages: vi.fn(),
-      });
-      mockUseLetterContent.mockReturnValue({ letterContent });
+  it("restores a completed response without generating again", async () => {
+    const mockSetMessages = vi.fn();
+    mockUseMessages.mockReturnValue({
+      addMessage: vi.fn(),
+      messages: completedLetter,
+      setMessages: mockSetMessages,
+      clearMessages: vi.fn(),
+    });
 
-      await renderLetter();
+    await renderLetter();
 
-      expect(screen.getByTestId("message-window")).not.toBeNull();
-      expect(screen.queryByText("Generating Letter...")).toBeNull();
-      expect(HTMLDialogElement.prototype.showModal).not.toHaveBeenCalled();
-      // No interruption notice or prompt is added to a completed session.
-      for (const [update] of mockSetMessages.mock.calls) {
-        expect(update(messages)).toBe(messages);
-      }
-      expect(mockStreamText).not.toHaveBeenCalled();
-    },
-  );
+    expect(screen.getByTestId("message-window")).not.toBeNull();
+    expect(screen.queryByText("Generating Letter...")).toBeNull();
+    expect(HTMLDialogElement.prototype.showModal).not.toHaveBeenCalled();
+    expect(mockSetMessages).not.toHaveBeenCalled();
+    expect(mockStreamText).not.toHaveBeenCalled();
+  });
 
   it("retries an incomplete restored session without duplicating the prompt", async () => {
     const mockSetMessages = vi.fn();
-    const restoredPrompt = new HumanMessage({
-      content: "Generate my letter",
-      id: "1",
-    });
+    const restoredPrompt = new HumanMessage({ content: "Prompt", id: "1" });
     mockUseMessages.mockReturnValue({
       addMessage: vi.fn(),
       messages: [restoredPrompt],
@@ -223,46 +200,27 @@ describe("Letter component - effect orchestration", () => {
       expect(mockStreamText).toHaveBeenCalled();
     });
 
-    const duplicatedPrompt = mockSetMessages.mock.calls.some((call) => {
-      const update = call[0];
-      if (typeof update !== "function") return false;
-      const updatedMessages = update([restoredPrompt]) as ChatMessage[];
-      return (
-        updatedMessages.filter((message) => message.type === "human").length > 1
-      );
-    });
-    expect(duplicatedPrompt).toBe(false);
+    for (const [update] of mockSetMessages.mock.calls) {
+      const updated: ChatMessage[] = update([restoredPrompt]);
+      expect(updated.filter((msg) => msg.type === "human")).toHaveLength(1);
+    }
   });
 
   it("clears the letter before reloading the page", async () => {
-    const callOrder: string[] = [];
-    const mockClearMessages = vi.fn(() => {
-      callOrder.push("clear");
-    });
-    mockReloadPage.mockImplementation(() => {
-      callOrder.push("reload");
-    });
+    const mockClearMessages = vi.fn();
     mockUseMessages.mockReturnValue({
       addMessage: vi.fn(),
-      messages: [
-        new HumanMessage({ content: "Generate my letter", id: "1" }),
-        new AIMessage({
-          content: '{"type":"letter","content":"Dear Landlord,"}\n',
-          id: "2",
-          additional_kwargs: { complete: true },
-        }),
-      ],
+      messages: completedLetter,
       setMessages: vi.fn(),
       clearMessages: mockClearMessages,
-    });
-    mockUseLetterContent.mockReturnValue({
-      letterContent: "Dear Landlord,",
     });
 
     await renderLetter();
     fireEvent.click(screen.getByText("Clear Letter"));
 
-    expect(callOrder).toEqual(["clear", "reload"]);
+    expect(mockClearMessages.mock.invocationCallOrder[0]).toBeLessThan(
+      mockReloadPage.mock.invocationCallOrder[0],
+    );
   });
 
   it("dialog closes when close button clicked", async () => {

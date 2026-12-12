@@ -60,16 +60,17 @@ export default function PrivacyPolicy() {
       >
         <p>
           Tenant First Aid does not save conversation transcripts to our servers
-          during normal usage. If you identify the device as private, chat and
-          letter messages are stored temporarily in your browser's session
-          storage so your conversation survives a page refresh. If you identify
-          the device as public, messages are not stored, and five minutes of
-          inactivity starts a two-minute warning. If the warning expires, Tenant
-          First Aid clears the conversation and closes the page or redirects it
-          to the home page. Changing the device type also clears your
-          conversation. We do not encourage you to provide your name, address,
-          or other sensitive information, and generally do not need it to answer
-          the type of general questions that Tenant First Aid is meant for.
+          during normal usage. By default, the device is treated as public:
+          messages are not stored, and five minutes of inactivity starts a
+          two-minute warning. If the warning expires, Tenant First Aid clears
+          the conversation and closes the page or redirects it to the home page.
+          If you switch the device to private, chat and letter messages are
+          stored temporarily in your browser's session storage so your
+          conversation survives a page refresh. Switching back to public clears
+          your conversation. We do not encourage you to provide your name,
+          address, or other sensitive information, and generally do not need it
+          to answer the type of general questions that Tenant First Aid is meant
+          for.
         </p>
         <p>
           However, if you choose to submit feedback through the feedback

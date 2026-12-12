@@ -8,12 +8,32 @@ import {
   expect,
   it,
   vi,
+  type MockInstance,
 } from "vitest";
 import DevicePrivacyGuard, {
   PUBLIC_DEVICE_IDLE_MS,
   SHUTDOWN_SECONDS,
 } from "../../shared/components/DevicePrivacyGuard";
 import { DEVICE_PRIVACY_STORAGE_KEY } from "../../shared/utils/devicePrivacy";
+import { redirectHome } from "../../shared/utils/reloadPage";
+import HousingContextProvider from "../../contexts/HousingContext";
+import useHousingContext from "../../hooks/useHousingContext";
+
+vi.mock("../../shared/utils/reloadPage", () => ({
+  reloadPage: vi.fn(),
+  redirectHome: vi.fn(),
+}));
+
+function IssueInput() {
+  const { issueDescription, handleIssueDescription } = useHousingContext();
+  return (
+    <textarea
+      aria-label="issue"
+      value={issueDescription}
+      onChange={handleIssueDescription}
+    />
+  );
+}
 
 function renderGuard(path = "/chat") {
   const router = createMemoryRouter(
@@ -21,19 +41,27 @@ function renderGuard(path = "/chat") {
       {
         path: "*",
         element: (
-          <DevicePrivacyGuard>
+          <>
+            <DevicePrivacyGuard />
             <div>Sensitive page</div>
-          </DevicePrivacyGuard>
+            <IssueInput />
+          </>
         ),
       },
     ],
     { initialEntries: [path] },
   );
-  render(<RouterProvider router={router} />);
+  render(
+    <HousingContextProvider>
+      <RouterProvider router={router} />
+    </HousingContextProvider>,
+  );
   return router;
 }
 
 describe("DevicePrivacyGuard", () => {
+  let closeSpy: MockInstance;
+
   beforeAll(() => {
     HTMLDialogElement.prototype.showModal = vi.fn(function (
       this: HTMLDialogElement,
@@ -49,8 +77,10 @@ describe("DevicePrivacyGuard", () => {
   });
 
   beforeEach(() => {
-    localStorage.clear();
     sessionStorage.clear();
+    vi.mocked(redirectHome).mockClear();
+    vi.useFakeTimers();
+    closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -58,132 +88,77 @@ describe("DevicePrivacyGuard", () => {
     vi.restoreAllMocks();
   });
 
-  it("stores the initial private-device choice and displays the page", () => {
+  it.each(["/", "/chatbot", "/letterhead"])(
+    "shows %s without idle clearing",
+    (path) => {
+      renderGuard(path);
+
+      act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["/chat", "/letter/oregon/portland", "/CHAT"])(
+    "treats the device as public on %s without asking",
+    (path) => {
+      renderGuard(path);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
+
+      expect(screen.getByRole("dialog")).toHaveAccessibleName(
+        "Are you still there?",
+      );
+    },
+  );
+
+  it("does not track inactivity on a private device", () => {
+    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "private");
     renderGuard();
 
-    expect(screen.queryByText("Sensitive page")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Private device" }));
-
-    expect(sessionStorage.getItem(DEVICE_PRIVACY_STORAGE_KEY)).toBe("private");
-    expect(screen.getByText("Sensitive page")).toBeInTheDocument();
-  });
-
-  it.each([
-    "/",
-    "/about",
-    "/privacy-policy",
-    "/referrals",
-    "/disclaimer",
-    "/chatbot",
-    "/letterhead",
-  ])("shows %s without a choice or idle clearing", (path) => {
-    vi.useFakeTimers();
-    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
-    sessionStorage.setItem("chat_messages:portland", "chat history");
-    renderGuard(path);
-
-    expect(screen.getByText("Sensitive page")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
-    act(() => vi.advanceTimersByTime(SHUTDOWN_SECONDS * 1000));
+    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS * 2));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(sessionStorage.getItem(DEVICE_PRIVACY_STORAGE_KEY)).toBeNull();
-    expect(sessionStorage.getItem("chat_messages:portland")).toBe(
-      "chat history",
-    );
-    expect(closeSpy).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "/chat",
-    "/chat/",
-    "/chat/oregon/portland",
-    "/letter",
-    "/letter/",
-    "/letter/oregon/portland",
-    "/CHAT",
-  ])("requires a choice before displaying %s", (path) => {
-    renderGuard(path);
-
-    expect(screen.getByRole("dialog")).toHaveAccessibleName(
-      "Is this a public or private device?",
-    );
-    expect(screen.queryByText("Sensitive page")).not.toBeInTheDocument();
-  });
-
-  it("prompts when navigating from the home page to chat", async () => {
-    const router = renderGuard("/");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    await act(async () => {
-      await router.navigate("/chat");
+  it("tracks inactivity on other pages while an issue is filled in", () => {
+    renderGuard("/about");
+    fireEvent.change(screen.getByRole("textbox", { name: "issue" }), {
+      target: { value: "Mold in my bathroom" },
     });
 
-    expect(screen.getByRole("dialog")).toHaveAccessibleName(
-      "Is this a public or private device?",
-    );
-    expect(screen.queryByText("Sensitive page")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Private device" }));
-    expect(screen.getByText("Sensitive page")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("starts public-device idle tracking only after a choice", async () => {
-    vi.useFakeTimers();
+  it("starts idle tracking when navigating to chat", async () => {
     const router = renderGuard("/");
     act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS * 2));
 
-    await act(async () => {
-      await router.navigate("/chat");
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Public device" }));
-    expect(sessionStorage.getItem(DEVICE_PRIVACY_STORAGE_KEY)).toBe("public");
+    await act(() => router.navigate("/chat"));
 
     act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS - 1000));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     act(() => vi.advanceTimersByTime(1000));
-    expect(screen.getByRole("dialog")).toHaveAccessibleName(
-      "Are you still there?",
-    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("preserves public-device idle tracking and clearing across navigation", async () => {
-    vi.useFakeTimers();
-    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
-    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
-    sessionStorage.setItem("chat_messages:portland", "chat history");
-    sessionStorage.setItem("letter_messages:portland", "letter history");
+  it("keeps a started warning running across navigation", async () => {
+    sessionStorage.setItem("chat_messages", "chat history");
     const router = renderGuard();
+    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
 
-    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS - 1000));
-    // Navigate without an activity event so a click cannot reset the idle clock.
-    await act(async () => {
-      await router.navigate("/about");
-    });
-    expect(router.state.location.pathname).toBe("/about");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(() => router.navigate("/referrals"));
+    act(() => vi.advanceTimersByTime(SHUTDOWN_SECONDS * 1000));
 
-    act(() => vi.advanceTimersByTime(1000));
-    expect(screen.getByRole("dialog")).toHaveAccessibleName(
-      "Are you still there?",
-    );
-    act(() => vi.advanceTimersByTime(SHUTDOWN_SECONDS * 500));
-
-    await act(async () => {
-      await router.navigate("/referrals");
-    });
-    act(() => vi.advanceTimersByTime(SHUTDOWN_SECONDS * 500));
-
-    expect(sessionStorage.getItem(DEVICE_PRIVACY_STORAGE_KEY)).toBeNull();
-    expect(sessionStorage.getItem("chat_messages:portland")).toBeNull();
-    expect(sessionStorage.getItem("letter_messages:portland")).toBeNull();
+    expect(sessionStorage).toHaveLength(0);
     expect(closeSpy).toHaveBeenCalledOnce();
+    expect(redirectHome).toHaveBeenCalledOnce();
   });
 
   it("warns after five idle minutes and cancel restarts inactivity tracking", () => {
-    vi.useFakeTimers();
-    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
     renderGuard();
 
     act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
@@ -194,13 +169,13 @@ describe("DevicePrivacyGuard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
+    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS - 1000));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1000));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("announces the countdown to screen readers in 10-second steps", () => {
-    vi.useFakeTimers();
-    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
     renderGuard();
 
     act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
@@ -214,60 +189,48 @@ describe("DevicePrivacyGuard", () => {
     );
   });
 
-  it("reopens the device choice if the dialog closes without a choice", () => {
-    renderGuard();
-    const dialog = document.querySelector("dialog");
-    if (!dialog) throw new Error("Expected the device choice dialog");
-
-    // Chromium can close a modal on a repeated Escape without a cancel event.
-    act(() => dialog.close());
-
-    expect(dialog).toHaveAttribute("open");
-  });
-
-  it.each([
-    ["wheel", fireEvent.wheel],
-    ["non-bubbling scroll", fireEvent.scroll],
-  ])(
-    "counts %s inside the page as public-device activity",
-    (_name, fireActivity) => {
-      vi.useFakeTimers();
-      sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
-      renderGuard();
-
-      act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS - 1000));
-      fireActivity(screen.getByText("Sensitive page"));
-      act(() => vi.advanceTimersByTime(1000));
-
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    },
-  );
-
-  it("resets the public-device inactivity timer when the user is active", () => {
-    vi.useFakeTimers();
-    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
+  it("counts a non-bubbling scroll inside the page as public-device activity", () => {
     renderGuard();
 
     act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS - 1000));
-    fireEvent.keyDown(window, { key: "Tab" });
+    fireEvent.scroll(screen.getByText("Sensitive page"));
     act(() => vi.advanceTimersByTime(1000));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("clears all sessionStorage and closes the page when the warning expires", () => {
-    vi.useFakeTimers();
-    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
-    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
-    sessionStorage.setItem("chat_messages:portland", "chat history");
-    sessionStorage.setItem("letter_messages:portland", "letter history");
-    sessionStorage.setItem("other", "anything else");
+  it("clears right away when the tab wakes after a long sleep", () => {
     renderGuard();
 
-    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
-    act(() => vi.advanceTimersByTime(SHUTDOWN_SECONDS * 1000));
+    // Timers don't run while the device sleeps; only the clock moves on.
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    act(() => vi.advanceTimersByTime(1000));
 
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(sessionStorage).toHaveLength(0);
     expect(closeSpy).toHaveBeenCalledOnce();
+    expect(redirectHome).toHaveBeenCalledOnce();
+  });
+
+  it("clears right away when input arrives before the timer after a long sleep", () => {
+    renderGuard();
+
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    fireEvent.touchStart(window);
+    fireEvent.mouseMove(window);
+
+    expect(sessionStorage).toHaveLength(0);
+    expect(redirectHome).toHaveBeenCalledOnce();
+  });
+
+  it("clears instead of cancelling when the warning already ran out", () => {
+    renderGuard();
+    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
+
+    vi.setSystemTime(Date.now() + SHUTDOWN_SECONDS * 1000);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(sessionStorage).toHaveLength(0);
+    expect(redirectHome).toHaveBeenCalledOnce();
   });
 });

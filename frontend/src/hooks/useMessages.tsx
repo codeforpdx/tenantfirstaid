@@ -5,11 +5,12 @@ import type { ChatMessage, UiMessage } from "../shared/types/messages";
 import {
   readStorage,
   removeSessionStorage,
+  removeSessionStorageByPrefix,
   writeStorage,
 } from "../shared/utils/storage";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 
-export const CHAT_MESSAGES_STORAGE_PREFIX = "chat_messages:";
+export const CHAT_MESSAGES_STORAGE_KEY = "chat_messages";
 export const LETTER_MESSAGES_STORAGE_PREFIX = "letter_messages:";
 
 type StoredMessage = {
@@ -22,17 +23,26 @@ type StoredMessage = {
 function loadFromStorage(key: string): ChatMessage[] {
   try {
     const raw = readStorage(key, "sessionStorage");
-    if (!raw) return [];
-    const stored: StoredMessage[] = JSON.parse(raw);
-    return stored.map((msg) =>
-      msg.type === "human"
-        ? new HumanMessage({ content: msg.content, id: msg.id })
-        : new AIMessage({
-            content: msg.content,
-            id: msg.id,
-            additional_kwargs: { complete: true },
-          }),
-    );
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (msg): msg is StoredMessage =>
+          typeof msg === "object" &&
+          msg !== null &&
+          (msg.type === "human" || msg.type === "ai") &&
+          typeof msg.content === "string" &&
+          typeof msg.id === "string",
+      )
+      .map((msg) =>
+        msg.type === "human"
+          ? new HumanMessage({ content: msg.content, id: msg.id })
+          : new AIMessage({
+              content: msg.content,
+              id: msg.id,
+              additional_kwargs: { complete: true },
+            }),
+      );
   } catch {
     return [];
   }
@@ -59,12 +69,9 @@ export function deserializeAiMessage(text: string): string {
 }
 
 /**
- * Appends a UI notice when the conversation ends with an unanswered question.
- * Incomplete AI responses are not stored, so a restored session can end this way.
+ * Appends a UI notice when a restored conversation ends unanswered.
  */
-export function appendInterruptedNotice(
-  messages: ChatMessage[],
-): ChatMessage[] {
+function appendInterruptedNotice(messages: ChatMessage[]): ChatMessage[] {
   const lastMessage = messages[messages.length - 1];
   if (lastMessage?.type !== "human") return messages;
   return [
@@ -105,46 +112,43 @@ async function addNewMessage(
  */
 export default function useMessages(storageKey?: string) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    storageKey ? loadFromStorage(storageKey) : [],
+    storageKey ? appendInterruptedNotice(loadFromStorage(storageKey)) : [],
   );
-  const nextPersistableMessages = messages.filter(
-    (msg): msg is Exclude<ChatMessage, UiMessage> =>
-      msg.type !== "ui" &&
-      msg.text.trim() !== "" &&
-      Boolean(msg.id) &&
-      (msg.type !== "ai" || msg.additional_kwargs.complete === true),
-  );
-  const [persistableMessages, setPersistableMessages] = useState(
-    nextPersistableMessages,
-  );
-  // Keep the effect dependency stable while only incomplete or UI messages change.
-  if (
-    nextPersistableMessages.length !== persistableMessages.length ||
-    nextPersistableMessages.some(
-      (msg, index) => msg !== persistableMessages[index],
-    )
-  ) {
-    setPersistableMessages(nextPersistableMessages);
-  }
+  const lastPersistedRef = useRef<ChatMessage[] | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    return () => abortControllerRef.current?.abort();
-  }, []);
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
   useEffect(() => {
     if (!storageKey) return;
-    const toStore: StoredMessage[] = persistableMessages.map((msg) => ({
-      type: msg.type,
-      content: msg.text,
-      id: msg.id as string,
-    }));
-    if (toStore.length === 0) {
+    const persistable = messages.filter(
+      (msg): msg is Exclude<ChatMessage, UiMessage> =>
+        msg.type !== "ui" &&
+        msg.text.trim() !== "" &&
+        Boolean(msg.id) &&
+        (msg.type !== "ai" || msg.additional_kwargs.complete === true),
+    );
+    const prev = lastPersistedRef.current;
+    if (
+      prev &&
+      prev.length === persistable.length &&
+      persistable.every((msg, i) => msg === prev[i])
+    ) {
+      return;
+    }
+    lastPersistedRef.current = persistable;
+    if (persistable.length === 0) {
       removeSessionStorage(storageKey);
       return;
     }
-    writeStorage(storageKey, JSON.stringify(toStore), "sessionStorage");
-  }, [persistableMessages, storageKey]);
+    writeStorage(
+      storageKey,
+      JSON.stringify(
+        persistable.map(({ type, text, id }) => ({ type, content: text, id })),
+      ),
+      "sessionStorage",
+    );
+  }, [messages, storageKey]);
 
   const addMessage = useMutation({
     mutationFn: async ({ city, state }: Location) => {
@@ -153,6 +157,7 @@ export default function useMessages(storageKey?: string) {
         (msg): msg is Exclude<ChatMessage, UiMessage> =>
           msg.type !== "ui" && msg.text.trim() !== "",
       );
+      abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
       return await addNewMessage(
@@ -165,9 +170,10 @@ export default function useMessages(storageKey?: string) {
 
   function clearMessages() {
     abortControllerRef.current?.abort();
-    if (storageKey) {
-      removeSessionStorage(storageKey);
-    }
+    removeSessionStorageByPrefix(
+      CHAT_MESSAGES_STORAGE_KEY,
+      LETTER_MESSAGES_STORAGE_PREFIX,
+    );
     setMessages([]);
   }
 
