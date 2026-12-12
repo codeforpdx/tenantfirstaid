@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { render, renderHook, act, waitFor } from "@testing-library/react";
+import React from "react";
+import { renderHook, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HumanMessage, AIMessage } from "@langchain/core/messages";
@@ -96,10 +96,11 @@ describe("useMessages", () => {
     expect(stored).toEqual([{ type: "human", content: "hi", id: "1" }]);
   });
 
-  it("keeps working when sessionStorage quota is exceeded", () => {
+  it("keeps working and warns when sessionStorage quota is exceeded", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("Quota exceeded", "QuotaExceededError");
     });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { result } = renderHook(() => useMessages("test_key"), { wrapper });
 
     expect(() => {
@@ -110,6 +111,9 @@ describe("useMessages", () => {
       });
     }).not.toThrow();
     expect(result.current.messages).toHaveLength(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("quota exceeded"),
+    );
   });
 
   it("does not persist an incomplete AI message", () => {
@@ -163,7 +167,7 @@ describe("useMessages", () => {
     expect(writeSpy).toHaveBeenCalledTimes(1);
     expect(JSON.parse(sessionStorage.getItem("test_key") ?? "[]")).toEqual([
       { type: "human", content: "hi", id: "1" },
-      { type: "ai", content: "partial answer", id: "2", complete: true },
+      { type: "ai", content: "partial answer", id: "2" },
     ]);
 
     act(() => {
@@ -187,125 +191,6 @@ describe("useMessages", () => {
       });
     }
     expect(removeSpy).not.toHaveBeenCalled();
-  });
-
-  it("persists and restores a complete AI message", () => {
-    const { result } = renderHook(() => useMessages("test_key"), { wrapper });
-
-    act(() => {
-      result.current.setMessages([
-        new AIMessage({
-          content: "complete answer",
-          id: "2",
-          additional_kwargs: { complete: true },
-        }),
-      ]);
-    });
-
-    expect(JSON.parse(sessionStorage.getItem("test_key") ?? "[]")).toEqual([
-      { type: "ai", content: "complete answer", id: "2", complete: true },
-    ]);
-  });
-
-  it("preserves and sends a guarded initial message in Strict Mode", async () => {
-    const reader = {} as ReadableStreamDefaultReader<Uint8Array>;
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      body: { getReader: () => reader },
-    } as Response);
-
-    function LetterBootstrap() {
-      const { messages, setMessages, addMessage } = useMessages(
-        "letter_messages:or-portland,",
-      );
-      const hasInitialized = useRef(false);
-      const [startStreaming, setStartStreaming] = useState(false);
-
-      useEffect(() => {
-        if (hasInitialized.current) return;
-        hasInitialized.current = true;
-        setMessages((previous) => [
-          ...previous,
-          new HumanMessage({ content: "Generate my letter", id: "1" }),
-        ]);
-        setStartStreaming(true);
-      }, [setMessages]);
-
-      useEffect(() => {
-        if (!startStreaming) return;
-        setStartStreaming(false);
-        void addMessage({ city: "portland", state: "or" });
-      }, [addMessage, startStreaming]);
-
-      return React.createElement(
-        "div",
-        { "data-testid": "message-count" },
-        messages.length,
-      );
-    }
-
-    const view = render(
-      React.createElement(
-        React.StrictMode,
-        null,
-        React.createElement(
-          QueryClientProvider,
-          { client: new QueryClient() },
-          React.createElement(LetterBootstrap),
-        ),
-      ),
-    );
-
-    await waitFor(() => {
-      expect(view.getByTestId("message-count").textContent).toBe("1");
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-    });
-
-    expect(
-      JSON.parse(
-        sessionStorage.getItem("letter_messages:or-portland,") ?? "[]",
-      ),
-    ).toEqual([{ type: "human", content: "Generate my letter", id: "1" }]);
-
-    const request = fetchSpy.mock.calls[0]?.[1];
-    expect(JSON.parse(String(request?.body))).toEqual({
-      messages: [{ role: "human", content: "Generate my letter", id: "1" }],
-      city: "portland",
-      state: "or",
-    });
-  });
-
-  it("loads a new storage key without copying the previous conversation", async () => {
-    sessionStorage.setItem(
-      "second_key",
-      JSON.stringify([{ type: "human", content: "second", id: "2" }]),
-    );
-    const { result, rerender } = renderHook(
-      ({ storageKey }) => useMessages(storageKey),
-      {
-        initialProps: { storageKey: "first_key" },
-        wrapper,
-      },
-    );
-
-    act(() => {
-      result.current.setMessages([
-        new HumanMessage({ content: "first", id: "1" }),
-      ]);
-    });
-
-    rerender({ storageKey: "second_key" });
-
-    await waitFor(() => {
-      expect(result.current.messages).toHaveLength(1);
-      expect(result.current.messages[0].text).toBe("second");
-    });
-
-    expect(JSON.parse(sessionStorage.getItem("first_key") ?? "[]")).toEqual([
-      { type: "human", content: "first", id: "1" },
-    ]);
-    expect(JSON.parse(sessionStorage.getItem("second_key") ?? "[]")).toEqual([
-      { type: "human", content: "second", id: "2" },
-    ]);
   });
 
   it("clearMessages resets state and removes the sessionStorage entry", () => {
@@ -338,35 +223,48 @@ describe("useMessages", () => {
     expect(result.current.messages).toEqual([]);
   });
 
-  it("aborts an in-flight request when the storageKey changes mid-stream", async () => {
+  it("aborts an in-flight request on unmount", async () => {
     let capturedSignal: AbortSignal | undefined;
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation((_url, init) => {
         capturedSignal = init?.signal ?? undefined;
-        // Never resolves — simulates a request still streaming when the
-        // jurisdiction (storageKey) changes underneath it.
         return new Promise<Response>(() => {});
       });
-
-    const { result, rerender } = renderHook(
-      ({ storageKey }) => useMessages(storageKey),
-      {
-        initialProps: { storageKey: "first_key" },
-        wrapper,
-      },
-    );
+    const { result, unmount } = renderHook(() => useMessages("test_key"), {
+      wrapper,
+    });
 
     act(() => {
       void result.current.addMessage({ city: "portland", state: "or" });
     });
-
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     expect(capturedSignal?.aborted).toBe(false);
 
-    rerender({ storageKey: "second_key" });
+    unmount();
 
-    await waitFor(() => expect(capturedSignal?.aborted).toBe(true));
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it("clearMessages aborts an in-flight request", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((_url, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      });
+    const { result } = renderHook(() => useMessages("test_key"), { wrapper });
+
+    act(() => {
+      void result.current.addMessage({ city: "portland", state: "or" });
+    });
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    act(() => result.current.clearMessages());
+
+    expect(capturedSignal?.aborted).toBe(true);
   });
 
   it("clearMessages without a storageKey only resets state", () => {

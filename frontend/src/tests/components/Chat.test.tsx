@@ -13,6 +13,7 @@ vi.mock("../../hooks/useMessages", () => ({
     setMessages: vi.fn(),
     addMessage: vi.fn(),
   }),
+  appendInterruptedNotice: (messages: unknown) => messages,
   CHAT_MESSAGES_STORAGE_PREFIX: "chat_messages:",
 }));
 

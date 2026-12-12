@@ -10,10 +10,10 @@ import {
   vi,
 } from "vitest";
 import DevicePrivacyGuard, {
-  DEVICE_PRIVACY_STORAGE_KEY,
   PUBLIC_DEVICE_IDLE_MS,
   SHUTDOWN_SECONDS,
 } from "../../shared/components/DevicePrivacyGuard";
+import { DEVICE_PRIVACY_STORAGE_KEY } from "../../shared/utils/devicePrivacy";
 
 function renderGuard(path = "/chat") {
   const router = createMemoryRouter(
@@ -198,6 +198,51 @@ describe("DevicePrivacyGuard", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("announces the countdown to screen readers in 10-second steps", () => {
+    vi.useFakeTimers();
+    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
+    renderGuard();
+
+    act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
+    act(() => vi.advanceTimersByTime(5000));
+
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      `close in ${SHUTDOWN_SECONDS - 5} seconds`,
+    );
+    expect(screen.getByTestId("countdown-live")).toHaveTextContent(
+      `${SHUTDOWN_SECONDS} seconds remaining`,
+    );
+  });
+
+  it("reopens the device choice if the dialog closes without a choice", () => {
+    renderGuard();
+    const dialog = document.querySelector("dialog");
+    if (!dialog) throw new Error("Expected the device choice dialog");
+
+    // Chromium can close a modal on a repeated Escape without a cancel event.
+    act(() => dialog.close());
+
+    expect(dialog).toHaveAttribute("open");
+  });
+
+  it.each([
+    ["wheel", fireEvent.wheel],
+    ["non-bubbling scroll", fireEvent.scroll],
+  ])(
+    "counts %s inside the page as public-device activity",
+    (_name, fireActivity) => {
+      vi.useFakeTimers();
+      sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
+      renderGuard();
+
+      act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS - 1000));
+      fireActivity(screen.getByText("Sensitive page"));
+      act(() => vi.advanceTimersByTime(1000));
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
+
   it("resets the public-device inactivity timer when the user is active", () => {
     vi.useFakeTimers();
     sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
@@ -210,22 +255,19 @@ describe("DevicePrivacyGuard", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("removes message history and closes the page when the warning expires", () => {
+  it("clears all sessionStorage and closes the page when the warning expires", () => {
     vi.useFakeTimers();
     const closeSpy = vi.spyOn(window, "close").mockImplementation(() => {});
     sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
     sessionStorage.setItem("chat_messages:portland", "chat history");
     sessionStorage.setItem("letter_messages:portland", "letter history");
-    sessionStorage.setItem("unrelated", "keep me");
+    sessionStorage.setItem("other", "anything else");
     renderGuard();
 
     act(() => vi.advanceTimersByTime(PUBLIC_DEVICE_IDLE_MS));
     act(() => vi.advanceTimersByTime(SHUTDOWN_SECONDS * 1000));
 
-    expect(sessionStorage.getItem(DEVICE_PRIVACY_STORAGE_KEY)).toBeNull();
-    expect(sessionStorage.getItem("chat_messages:portland")).toBeNull();
-    expect(sessionStorage.getItem("letter_messages:portland")).toBeNull();
-    expect(sessionStorage.getItem("unrelated")).toBe("keep me");
+    expect(sessionStorage).toHaveLength(0);
     expect(closeSpy).toHaveBeenCalledOnce();
   });
 });

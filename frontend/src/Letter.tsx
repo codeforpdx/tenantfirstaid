@@ -2,8 +2,10 @@ import { HumanMessage } from "@langchain/core/messages";
 import type { UiMessage } from "./shared/types/messages";
 import MessageWindow from "./pages/Chat/components/MessageWindow";
 import useMessages, {
+  appendInterruptedNotice,
   LETTER_MESSAGES_STORAGE_PREFIX,
 } from "./hooks/useMessages";
+import { privateDeviceStorageKey } from "./shared/utils/devicePrivacy";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useLetterContent } from "./hooks/useLetterContent";
@@ -88,14 +90,26 @@ interface LetterViewProps {
 
 function LetterView({ jurisdiction, org }: LetterViewProps) {
   const { addMessage, messages, setMessages, clearMessages } = useMessages(
-    `${LETTER_MESSAGES_STORAGE_PREFIX}${jurisdiction.key},${org ?? ""}`,
+    privateDeviceStorageKey(
+      `${LETTER_MESSAGES_STORAGE_PREFIX}${jurisdiction.key},${org ?? ""}`,
+    ),
   );
   const isOngoing = messages.length > 0;
   const { letterContent } = useLetterContent(messages);
-  const hasCompletedResponse = messages.some(
-    (message) =>
-      message.type === "ai" && message.additional_kwargs.complete === true,
-  );
+  const { issueDescription, handleHousingLocation, handleCityChange } =
+    useHousingContext();
+  // A restored session whose prompt lacks the current issue was for a different
+  // one; an empty issue means a refresh, so the session is kept.
+  const isForOtherIssue =
+    issueDescription !== "" &&
+    messages.length > 0 &&
+    !messages[0].text.includes(issueDescription);
+  const hasCompletedResponse =
+    !isForOtherIssue &&
+    messages.some(
+      (message) =>
+        message.type === "ai" && message.additional_kwargs.complete === true,
+    );
   const [startStreaming, setStartStreaming] = useState(false);
   const streamLocationRef = useRef<Location | null>(null);
   const [isGenerating, setIsGenerating] = useState(!hasCompletedResponse);
@@ -106,8 +120,6 @@ function LetterView({ jurisdiction, org }: LetterViewProps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasInitialized = useRef(false);
   const LOADING_DISPLAY_DELAY_MS = 1000;
-  const { issueDescription, handleHousingLocation, handleCityChange } =
-    useHousingContext();
 
   // Keep the URL the source of truth for follow-up messages and the navbar
   // location picker on this page.
@@ -116,21 +128,21 @@ function LetterView({ jurisdiction, org }: LetterViewProps) {
     handleCityChange(jurisdiction.key);
   }, [jurisdiction, handleHousingLocation, handleCityChange]);
 
-  // Adds the initial user message once and triggers streaming. Skips
-  // regeneration when a restored session already has a completed response.
+  // Adds the initial user message once and triggers streaming.
   useEffect(() => {
     if (hasInitialized.current) return;
     hasInitialized.current = true;
 
     if (hasCompletedResponse) {
       setIsGenerating(false);
+      setMessages(appendInterruptedNotice);
       return;
     }
 
     const loc = toLocation(jurisdiction);
     const output = buildLetterUserMessage(org, loc);
 
-    if (messages.length === 0) {
+    if (messages.length === 0 || isForOtherIssue) {
       const userMessageId = Date.now().toString();
       const content = [
         buildLocationPrefix(loc.city, loc.state),
@@ -139,10 +151,7 @@ function LetterView({ jurisdiction, org }: LetterViewProps) {
       ]
         .join(" ")
         .trim();
-      setMessages((prev) => [
-        ...prev,
-        new HumanMessage({ content, id: userMessageId }),
-      ]);
+      setMessages(() => [new HumanMessage({ content, id: userMessageId })]);
     }
     streamLocationRef.current = output.selectedLocation;
     setStartStreaming(true);
@@ -152,6 +161,7 @@ function LetterView({ jurisdiction, org }: LetterViewProps) {
     setMessages,
     issueDescription,
     hasCompletedResponse,
+    isForOtherIssue,
     messages.length,
   ]);
 

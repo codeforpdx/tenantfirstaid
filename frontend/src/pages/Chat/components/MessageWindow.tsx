@@ -7,6 +7,7 @@ import ExportMessagesButton from "./ExportMessagesButton";
 import InitializationForm from "./InitializationForm";
 import MessageAvatar from "./MessageAvatar";
 import FeedbackModal from "./FeedbackModal";
+import DeviceTypeControl from "../../../shared/components/DeviceTypeControl";
 import clsx from "clsx";
 import useHousingContext from "../../../hooks/useHousingContext";
 
@@ -42,11 +43,10 @@ export default function MessageWindow({
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const { handleFormReset } = useHousingContext();
 
-  // Hides the initial user prompt and AI letter response on the letter page
-  // (index 0 = user prompt, index 1 = AI letter generation).
-  const LETTER_PAGE_HIDDEN_MESSAGES = 2;
+  // Hide the letter prompt and its response, which is absent if generation failed.
+  const letterPageHiddenMessages = messages[1]?.type === "human" ? 1 : 2;
   const displayedMessages =
-    mode === "letter" ? messages.slice(LETTER_PAGE_HIDDEN_MESSAGES) : messages;
+    mode === "letter" ? messages.slice(letterPageHiddenMessages) : messages;
 
   const handleClearSession = () => {
     handleFormReset();
@@ -129,10 +129,11 @@ export default function MessageWindow({
                 className={`
                   text-sm sm:text-base text-red-dark
                   border border-red-medium hover:border-red-dark
-                  hover:bg-red-light`}
+                  hover:bg-red-light disabled:opacity-50`}
                 onClick={handleClearSession}
-                aria-label="clear chat"
-                title="Clear Chat"
+                disabled={isLoading}
+                aria-label={`clear ${mode}`}
+                title={mode === "chat" ? "Clear Chat" : "Clear Letter"}
               >
                 Clear
               </button>
@@ -156,6 +157,7 @@ export default function MessageWindow({
             setMessages={setMessages}
           />
         ) : null}
+        <DeviceTypeControl />
       </div>
     </>
   );

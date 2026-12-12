@@ -1,37 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { clearSessionStorage, writeStorage } from "../utils/storage";
 import {
-  readSessionStorage,
-  removeSessionStorage,
-  removeSessionStorageByPrefix,
-  writeSessionStorage,
-} from "../utils/storage";
-import {
-  CHAT_MESSAGES_STORAGE_PREFIX,
-  LETTER_MESSAGES_STORAGE_PREFIX,
-} from "../../hooks/useMessages";
+  DEVICE_PRIVACY_STORAGE_KEY,
+  readDevicePrivacy,
+  type DevicePrivacy,
+} from "../utils/devicePrivacy";
 
-export const DEVICE_PRIVACY_STORAGE_KEY = "device_privacy";
 export const PUBLIC_DEVICE_IDLE_MS = 5 * 60 * 1000;
 export const SHUTDOWN_SECONDS = 120;
 const IDLE_CHECK_INTERVAL_MS = 1000;
-
-type DevicePrivacy = "private" | "public";
-
-function readDevicePrivacy(): DevicePrivacy | null {
-  const stored = readSessionStorage(DEVICE_PRIVACY_STORAGE_KEY);
-  return stored === "private" || stored === "public" ? stored : null;
-}
-
-/**
- * Removes the sessionStorage keys this app is known to write, rather than
- * clearing all of sessionStorage, so unrelated data isn't touched.
- */
-function clearKnownSessionStorage() {
-  removeSessionStorage(DEVICE_PRIVACY_STORAGE_KEY);
-  removeSessionStorageByPrefix(CHAT_MESSAGES_STORAGE_PREFIX);
-  removeSessionStorageByPrefix(LETTER_MESSAGES_STORAGE_PREFIX);
-}
 
 interface Props {
   children: React.ReactNode;
@@ -64,9 +42,14 @@ export default function DevicePrivacyGuard({ children }: Props) {
       "mousemove",
       "scroll",
       "touchstart",
+      "wheel",
     ];
+    // Capture so scrolling inside inner containers (which doesn't bubble) counts.
     activityEvents.forEach((event) =>
-      window.addEventListener(event, recordActivity, { passive: true }),
+      window.addEventListener(event, recordActivity, {
+        capture: true,
+        passive: true,
+      }),
     );
     recordActivity();
 
@@ -79,7 +62,7 @@ export default function DevicePrivacyGuard({ children }: Props) {
 
     return () => {
       activityEvents.forEach((event) =>
-        window.removeEventListener(event, recordActivity),
+        window.removeEventListener(event, recordActivity, { capture: true }),
       );
       window.clearInterval(idleCheckTimer);
     };
@@ -97,10 +80,10 @@ export default function DevicePrivacyGuard({ children }: Props) {
 
       if (remaining === 0) {
         window.clearInterval(countdownTimer);
-        clearKnownSessionStorage();
+        clearSessionStorage();
         window.close();
-        // Browsers only permit scripts to close tabs that scripts opened.
-        // Redirect away from sensitive content when closing is blocked.
+        // Browsers only let scripts close tabs that scripts opened, and close()
+        // isn't synchronous, so always redirect away from sensitive content too.
         window.location.replace("/");
       }
     };
@@ -111,7 +94,7 @@ export default function DevicePrivacyGuard({ children }: Props) {
   }, [shutdownDeadline]);
 
   function selectDevice(value: DevicePrivacy) {
-    writeSessionStorage(DEVICE_PRIVACY_STORAGE_KEY, value);
+    writeStorage(DEVICE_PRIVACY_STORAGE_KEY, value, "sessionStorage");
     setDevicePrivacy(value);
   }
 
@@ -149,15 +132,21 @@ export default function DevicePrivacyGuard({ children }: Props) {
 
   return (
     <>
-      <div className="contents" inert={shutdownDeadline !== null}>
-        {children}
-      </div>
+      {children}
       {shutdownDeadline !== null && (
         <Modal title="Are you still there?" onClose={cancelShutdown}>
-          <p className="mb-5 text-gray-dark" aria-live="polite">
+          <p className="mb-5 text-gray-dark">
             If you do nothing, this page will close in {secondsRemaining}{" "}
             {secondsRemaining === 1 ? "second" : "seconds"}, clearing all
             message history.
+          </p>
+          {/* Announce in 10-second steps so screen readers aren't interrupted every second. */}
+          <p
+            className="sr-only"
+            aria-live="polite"
+            data-testid="countdown-live"
+          >
+            {Math.ceil(secondsRemaining / 10) * 10} seconds remaining
           </p>
           <div className="flex justify-end">
             <button
@@ -195,7 +184,14 @@ function Modal({ children, title, dismissible = true, onClose }: ModalProps) {
       onCancel={(event) => {
         if (!dismissible) event.preventDefault();
       }}
-      onClose={onClose}
+      onClose={(event) => {
+        // Chromium can close a modal on a repeated Escape without a cancel event.
+        if (!dismissible) {
+          event.currentTarget.showModal();
+          return;
+        }
+        onClose?.();
+      }}
       aria-labelledby="device-privacy-dialog-title"
       className="fixed top-1/2 left-1/2 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border-none bg-white p-6 shadow-xl backdrop:bg-black/50"
     >

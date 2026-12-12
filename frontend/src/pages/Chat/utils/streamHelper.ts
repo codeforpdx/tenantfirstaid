@@ -62,6 +62,19 @@ async function streamText({
     let fullText = "";
     let receivedDone = false;
 
+    const markBotMessageComplete = () =>
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === botMessageId && msg.type === "ai"
+            ? new AIMessage({
+                content: msg.content,
+                id: botMessageId,
+                additional_kwargs: { complete: true },
+              })
+            : msg,
+        ),
+      );
+
     const processLines = (lines: string[]) => {
       lines
         .filter((line) => line.trim() !== "")
@@ -70,17 +83,7 @@ async function streamText({
             const parsed = JSON.parse(processedText) as { type?: string };
             if (parsed.type === "end_of_stream") {
               receivedDone = true;
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === botMessageId && msg.type === "ai"
-                    ? new AIMessage({
-                        content: msg.content,
-                        id: botMessageId,
-                        additional_kwargs: { complete: true },
-                      })
-                    : msg,
-                ),
-              );
+              markBotMessageComplete();
               onDone?.();
               return;
             }
@@ -107,6 +110,8 @@ async function streamText({
           console.warn(
             "Stream ended without a done chunk — possible dropped connection",
           );
+          // Keep what the user already saw in saved history.
+          if (fullText !== "") markBotMessageComplete();
         }
         return;
       }
@@ -118,9 +123,7 @@ async function streamText({
       processLines(lines);
     }
   } catch (error) {
-    // The request was intentionally cancelled (e.g. jurisdiction changed
-    // mid-stream) — the message list has already moved on, so don't patch
-    // it with an error meant for a conversation that's no longer showing.
+    // Cancelled on purpose (Clear or leaving the page): nothing to report.
     if (error instanceof DOMException && error.name === "AbortError") {
       return;
     }
@@ -130,10 +133,10 @@ async function streamText({
       text: "Sorry, I encountered an error. Please try again.",
       id: botMessageId,
     };
-    setMessages((prev) => [
-      ...prev.filter((msg) => msg.id !== botMessageId),
-      errorMessage,
-    ]);
+    // Replacing in place is a no-op if the conversation was cleared meanwhile.
+    setMessages((prev) =>
+      prev.map((msg) => (msg.id === botMessageId ? errorMessage : msg)),
+    );
   } finally {
     setIsLoading?.(false);
   }

@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Location } from "../types/models";
 import type { ChatMessage, UiMessage } from "../shared/types/messages";
 import {
-  readSessionStorage,
+  readStorage,
   removeSessionStorage,
-  writeSessionStorage,
+  writeStorage,
 } from "../shared/utils/storage";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 
@@ -16,12 +16,12 @@ type StoredMessage = {
   type: "human" | "ai";
   content: string;
   id: string;
-  complete?: boolean;
 };
 
+// Only complete AI messages are stored, so restored ones are complete.
 function loadFromStorage(key: string): ChatMessage[] {
   try {
-    const raw = readSessionStorage(key);
+    const raw = readStorage(key, "sessionStorage");
     if (!raw) return [];
     const stored: StoredMessage[] = JSON.parse(raw);
     return stored.map((msg) =>
@@ -30,9 +30,7 @@ function loadFromStorage(key: string): ChatMessage[] {
         : new AIMessage({
             content: msg.content,
             id: msg.id,
-            // Messages stored before completion tracking were only written
-            // after they had content, so preserve them as completed history.
-            additional_kwargs: { complete: msg.complete ?? true },
+            additional_kwargs: { complete: true },
           }),
     );
   } catch {
@@ -60,6 +58,25 @@ export function deserializeAiMessage(text: string): string {
     .join("\n");
 }
 
+/**
+ * Appends a UI notice when the conversation ends with an unanswered question.
+ * Incomplete AI responses are not stored, so a restored session can end this way.
+ */
+export function appendInterruptedNotice(
+  messages: ChatMessage[],
+): ChatMessage[] {
+  const lastMessage = messages[messages.length - 1];
+  if (lastMessage?.type !== "human") return messages;
+  return [
+    ...messages,
+    {
+      type: "ui",
+      text: "The response was interrupted. Please send your message again.",
+      id: `interrupted-response:${lastMessage.id}`,
+    },
+  ];
+}
+
 async function addNewMessage(
   messages: ChatMessage[],
   { city, state }: Location,
@@ -84,7 +101,7 @@ async function addNewMessage(
  * Hook for managing chat messages and sending queries to the backend.
  * Provides message state, a setter, and a mutation for posting new messages.
  * When a storageKey is given, messages persist to sessionStorage so a page
- * refresh restores the conversation.
+ * refresh restores the conversation. Remount the caller to change the key.
  */
 export default function useMessages(storageKey?: string) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
@@ -109,43 +126,24 @@ export default function useMessages(storageKey?: string) {
   ) {
     setPersistableMessages(nextPersistableMessages);
   }
-  // Track the storageKey a load was applied for, so a change in key reloads
-  // from the new key instead of persisting the previous conversation over it.
-  const loadedStorageKeyRef = useRef(storageKey);
-  const isChangingStorageKeyRef = useRef(false);
-  // Aborts any in-flight request tied to the previous storageKey, so its
-  // stream stops trying to patch a bot message that no longer exists.
   const abortControllerRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    if (loadedStorageKeyRef.current === storageKey) return;
-    loadedStorageKeyRef.current = storageKey;
-    isChangingStorageKeyRef.current = true;
-    abortControllerRef.current?.abort();
-    setMessages(storageKey ? loadFromStorage(storageKey) : []);
-  }, [storageKey]);
 
   useEffect(() => {
     return () => abortControllerRef.current?.abort();
   }, []);
 
   useEffect(() => {
-    if (isChangingStorageKeyRef.current) {
-      isChangingStorageKeyRef.current = false;
-      return;
-    }
     if (!storageKey) return;
     const toStore: StoredMessage[] = persistableMessages.map((msg) => ({
       type: msg.type,
-      content: typeof msg.content === "string" ? msg.content : msg.text,
+      content: msg.text,
       id: msg.id as string,
-      ...(msg.type === "ai" ? { complete: true } : {}),
     }));
     if (toStore.length === 0) {
       removeSessionStorage(storageKey);
       return;
     }
-    writeSessionStorage(storageKey, JSON.stringify(toStore));
+    writeStorage(storageKey, JSON.stringify(toStore), "sessionStorage");
   }, [persistableMessages, storageKey]);
 
   const addMessage = useMutation({
@@ -166,6 +164,7 @@ export default function useMessages(storageKey?: string) {
   });
 
   function clearMessages() {
+    abortControllerRef.current?.abort();
     if (storageKey) {
       removeSessionStorage(storageKey);
     }

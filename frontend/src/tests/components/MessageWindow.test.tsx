@@ -19,6 +19,16 @@ function IssueDescriptionProbe() {
   );
 }
 
+function renderWithProviders(ui: React.ReactElement) {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HousingContextProvider>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </HousingContextProvider>
+    </QueryClientProvider>,
+  );
+}
+
 beforeAll(() => {
   if (!("scrollTo" in HTMLElement.prototype)) {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -47,33 +57,32 @@ describe("MessageWindow component", () => {
   };
 
   it("hides first 2 messages on letter page", () => {
-    const queryClient = new QueryClient();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HousingContextProvider>
-          <MemoryRouter initialEntries={["/letter/some-org"]}>
-            <MessageWindow {...defaultProps} mode="letter" />
-          </MemoryRouter>
-        </HousingContextProvider>
-      </QueryClientProvider>,
-    );
+    renderWithProviders(<MessageWindow {...defaultProps} mode="letter" />);
 
     expect(screen.queryByText("first message")).toBeNull();
     expect(screen.queryByText("second message")).toBeNull();
     expect(screen.getByText("third message")).toBeInTheDocument();
   });
 
-  it("shows all messages on non-letter pages", () => {
-    const queryClient = new QueryClient();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HousingContextProvider>
-          <MemoryRouter initialEntries={["/chat"]}>
-            <MessageWindow {...defaultProps} />
-          </MemoryRouter>
-        </HousingContextProvider>
-      </QueryClientProvider>,
+  it("shows the user's follow-up when a restored letter has no generated response", () => {
+    renderWithProviders(
+      <MessageWindow
+        {...defaultProps}
+        mode="letter"
+        messages={[
+          new HumanMessage({ content: "letter prompt", id: "1" }),
+          new HumanMessage({ content: "follow-up", id: "2" }),
+          new AIMessage({ content: "answer", id: "3" }),
+        ]}
+      />,
     );
+
+    expect(screen.queryByText("letter prompt")).toBeNull();
+    expect(screen.getByText("follow-up")).toBeInTheDocument();
+  });
+
+  it("shows all messages on non-letter pages", () => {
+    renderWithProviders(<MessageWindow {...defaultProps} />);
 
     expect(screen.getByText("first message")).toBeInTheDocument();
     expect(screen.getByText("second message")).toBeInTheDocument();
@@ -81,35 +90,21 @@ describe("MessageWindow component", () => {
   });
 
   it("does not show the chat initialization form for an empty letter", () => {
-    const queryClient = new QueryClient();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HousingContextProvider>
-          <MemoryRouter initialEntries={["/letter/or/portland"]}>
-            <MessageWindow
-              {...defaultProps}
-              mode="letter"
-              messages={[]}
-              isOngoing={false}
-            />
-          </MemoryRouter>
-        </HousingContextProvider>
-      </QueryClientProvider>,
+    renderWithProviders(
+      <MessageWindow
+        {...defaultProps}
+        mode="letter"
+        messages={[]}
+        isOngoing={false}
+      />,
     );
 
     expect(screen.queryByText("Welcome to Tenant First Aid!")).toBeNull();
   });
 
   it("shows the chat initialization form for an empty chat", () => {
-    const queryClient = new QueryClient();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HousingContextProvider>
-          <MemoryRouter initialEntries={["/chat/or/portland"]}>
-            <MessageWindow {...defaultProps} messages={[]} isOngoing={false} />
-          </MemoryRouter>
-        </HousingContextProvider>
-      </QueryClientProvider>,
+    renderWithProviders(
+      <MessageWindow {...defaultProps} messages={[]} isOngoing={false} />,
     );
 
     expect(
@@ -119,15 +114,8 @@ describe("MessageWindow component", () => {
 
   it("delegates clearing to the provided callback", () => {
     const clearMessages = vi.fn();
-    const queryClient = new QueryClient();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HousingContextProvider>
-          <MemoryRouter initialEntries={["/chat/or/portland"]}>
-            <MessageWindow {...defaultProps} clearMessages={clearMessages} />
-          </MemoryRouter>
-        </HousingContextProvider>
-      </QueryClientProvider>,
+    renderWithProviders(
+      <MessageWindow {...defaultProps} clearMessages={clearMessages} />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "clear chat" }));
@@ -136,16 +124,11 @@ describe("MessageWindow component", () => {
   });
 
   it("resets the issue description when clearing the chat", () => {
-    const queryClient = new QueryClient();
-    render(
-      <QueryClientProvider client={queryClient}>
-        <HousingContextProvider>
-          <MemoryRouter initialEntries={["/chat/or/portland"]}>
-            <IssueDescriptionProbe />
-            <MessageWindow {...defaultProps} />
-          </MemoryRouter>
-        </HousingContextProvider>
-      </QueryClientProvider>,
+    renderWithProviders(
+      <>
+        <IssueDescriptionProbe />
+        <MessageWindow {...defaultProps} />
+      </>,
     );
 
     const issueDescription = screen.getByTestId("issue-description-probe");

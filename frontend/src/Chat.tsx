@@ -1,5 +1,9 @@
 import MessageWindow from "./pages/Chat/components/MessageWindow";
-import useMessages, { CHAT_MESSAGES_STORAGE_PREFIX } from "./hooks/useMessages";
+import useMessages, {
+  appendInterruptedNotice,
+  CHAT_MESSAGES_STORAGE_PREFIX,
+} from "./hooks/useMessages";
+import { privateDeviceStorageKey } from "./shared/utils/devicePrivacy";
 import useSyncJurisdiction from "./hooks/useSyncJurisdiction";
 import { useLetterContent } from "./hooks/useLetterContent";
 import ChatDisclaimer from "./pages/Chat/components/ChatDisclaimer";
@@ -24,7 +28,7 @@ import { useEffect, useRef } from "react";
  * states render ChatView.
  */
 export default function Chat() {
-  const { state: stateParam } = useParams();
+  const { state: stateParam, city } = useParams();
   const kind = classifyStateSegment(stateParam);
 
   if (kind === "out-of-state") {
@@ -41,7 +45,8 @@ export default function Chat() {
     return <Navigate to={pathFor("chat", DEFAULT_JURISDICTION)} replace />;
   }
 
-  return <ChatView />;
+  // Stored history and the interruption check are per-mount.
+  return <ChatView key={resolveJurisdiction(stateParam, city).key} />;
 }
 
 function ChatView() {
@@ -49,7 +54,9 @@ function ChatView() {
   const { state, city } = useParams();
   const jurisdiction = resolveJurisdiction(state, city);
   const { addMessage, messages, setMessages, clearMessages } = useMessages(
-    `${CHAT_MESSAGES_STORAGE_PREFIX}${jurisdiction.key}`,
+    privateDeviceStorageKey(
+      `${CHAT_MESSAGES_STORAGE_PREFIX}${jurisdiction.key}`,
+    ),
   );
   const isOngoing = messages.length > 0;
   const { letterContent } = useLetterContent(messages);
@@ -58,19 +65,8 @@ function ChatView() {
   useEffect(() => {
     if (hasCheckedRestoredMessages.current) return;
     hasCheckedRestoredMessages.current = true;
-    const lastMessage = messages[messages.length - 1];
-    if (lastMessage?.type !== "human") return;
-
-    // Incomplete AI responses are not stored, leaving an unanswered question.
-    setMessages((previous) => [
-      ...previous,
-      {
-        type: "ui",
-        text: "The response was interrupted. Please send your message again.",
-        id: `interrupted-response:${lastMessage.id}`,
-      },
-    ]);
-  }, [messages, setMessages]);
+    setMessages(appendInterruptedNotice);
+  }, [setMessages]);
 
   return (
     <div className="min-h-full lg:h-full w-full flex flex-col lg:flex-row transition-all duration-300 lg:relative lg:bg-paper-background">

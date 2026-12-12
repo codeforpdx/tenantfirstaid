@@ -33,9 +33,9 @@ vi.mock("../../pages/Chat/utils/streamHelper", () => ({
   streamText: vi.fn(),
 }));
 
-vi.mock("../../hooks/useMessages", () => ({
+vi.mock("../../hooks/useMessages", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../hooks/useMessages")>()),
   default: vi.fn(),
-  LETTER_MESSAGES_STORAGE_PREFIX: "letter_messages:",
 }));
 
 vi.mock("../../hooks/useLetterContent", () => ({
@@ -160,60 +160,49 @@ describe("Letter component - effect orchestration", () => {
     });
   });
 
-  it("restores a completed letter without generating it again", async () => {
-    const mockSetMessages = vi.fn();
-    mockUseMessages.mockReturnValue({
-      addMessage: vi.fn(),
-      messages: [
+  it.each([
+    [
+      "a letter",
+      '{"type":"letter","content":"Dear Landlord,"}\n',
+      "Dear Landlord,",
+    ],
+    [
+      "no letter",
+      '{"type":"text","content":"Please describe the issue."}\n',
+      "",
+    ],
+  ])(
+    "restores a completed response with %s without generating again",
+    async (_name, content, letterContent) => {
+      const mockSetMessages = vi.fn();
+      const messages = [
         new HumanMessage({ content: "Generate my letter", id: "1" }),
         new AIMessage({
-          content: '{"type":"letter","content":"Dear Landlord,"}\n',
+          content,
           id: "2",
           additional_kwargs: { complete: true },
         }),
-      ],
-      setMessages: mockSetMessages,
-      clearMessages: vi.fn(),
-    });
-    mockUseLetterContent.mockReturnValue({
-      letterContent: "Dear Landlord,",
-    });
+      ];
+      mockUseMessages.mockReturnValue({
+        addMessage: vi.fn(),
+        messages,
+        setMessages: mockSetMessages,
+        clearMessages: vi.fn(),
+      });
+      mockUseLetterContent.mockReturnValue({ letterContent });
 
-    await renderLetter();
+      await renderLetter();
 
-    await waitFor(() => {
       expect(screen.getByTestId("message-window")).not.toBeNull();
-    });
-
-    expect(screen.queryByText("Generating Letter...")).toBeNull();
-    expect(mockSetMessages).not.toHaveBeenCalled();
-    expect(mockStreamText).not.toHaveBeenCalled();
-  });
-
-  it("restores a completed response without a letter without generating again", async () => {
-    const mockSetMessages = vi.fn();
-    mockUseMessages.mockReturnValue({
-      addMessage: vi.fn(),
-      messages: [
-        new HumanMessage({ content: "Generate my letter", id: "1" }),
-        new AIMessage({
-          content: '{"type":"text","content":"Please describe the issue."}\n',
-          id: "2",
-          additional_kwargs: { complete: true },
-        }),
-      ],
-      setMessages: mockSetMessages,
-      clearMessages: vi.fn(),
-    });
-
-    await renderLetter();
-
-    expect(screen.getByTestId("message-window")).not.toBeNull();
-    expect(screen.queryByText("Generating Letter...")).toBeNull();
-    expect(HTMLDialogElement.prototype.showModal).not.toHaveBeenCalled();
-    expect(mockSetMessages).not.toHaveBeenCalled();
-    expect(mockStreamText).not.toHaveBeenCalled();
-  });
+      expect(screen.queryByText("Generating Letter...")).toBeNull();
+      expect(HTMLDialogElement.prototype.showModal).not.toHaveBeenCalled();
+      // No interruption notice or prompt is added to a completed session.
+      for (const [update] of mockSetMessages.mock.calls) {
+        expect(update(messages)).toBe(messages);
+      }
+      expect(mockStreamText).not.toHaveBeenCalled();
+    },
+  );
 
   it("retries an incomplete restored session without duplicating the prompt", async () => {
     const mockSetMessages = vi.fn();

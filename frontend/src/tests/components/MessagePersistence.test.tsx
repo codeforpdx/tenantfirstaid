@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -9,6 +15,8 @@ import type { ChatMessage } from "../../shared/types/messages";
 import Chat from "../../Chat";
 import Letter from "../../Letter";
 import HousingContextProvider from "../../contexts/HousingContext";
+import useHousingContext from "../../hooks/useHousingContext";
+import { DEVICE_PRIVACY_STORAGE_KEY } from "../../shared/utils/devicePrivacy";
 
 // Complete generation without a network request while using the real message hook.
 vi.mock("../../pages/Chat/utils/streamHelper", () => ({
@@ -54,12 +62,26 @@ vi.mock("../../pages/Chat/components/MessageWindow", () => ({
   ),
 }));
 
+function IssueInput() {
+  const { issueDescription, handleIssueDescription } = useHousingContext();
+  return (
+    <div data-testid="messages">
+      <textarea
+        aria-label="issue"
+        value={issueDescription}
+        onChange={handleIssueDescription}
+      />
+    </div>
+  );
+}
+
 async function renderConversation(path: string) {
   const router = createMemoryRouter(
     [
       { path: "/chat/:state?/:city?", element: <Chat /> },
       { path: "/letter/:state?/:city?", element: <Letter /> },
       { path: "/about", element: <div>About</div> },
+      { path: "/issue", element: <IssueInput /> },
     ],
     { initialEntries: [path] },
   );
@@ -78,6 +100,26 @@ async function renderConversation(path: string) {
 
 beforeEach(() => {
   sessionStorage.clear();
+  sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "private");
+});
+
+describe("public device", () => {
+  it("does not store or restore history", async () => {
+    sessionStorage.setItem(DEVICE_PRIVACY_STORAGE_KEY, "public");
+    sessionStorage.setItem(
+      "chat_messages:portland",
+      JSON.stringify([{ type: "human", content: "Old message", id: "old" }]),
+    );
+    await renderConversation("/chat/or/portland");
+    expect(screen.getByTestId("messages").textContent).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add message" }));
+
+    expect(screen.getByTestId("messages").textContent).toBe("New message");
+    expect(
+      JSON.parse(sessionStorage.getItem("chat_messages:portland") ?? "[]"),
+    ).toEqual([{ type: "human", content: "Old message", id: "old" }]);
+  });
 });
 
 afterEach(() => {
@@ -133,5 +175,98 @@ describe("chat response interruption notice", () => {
     await renderConversation("/chat/or/portland");
     fireEvent.click(screen.getByRole("button", { name: "Add message" }));
     expect(screen.getByTestId("messages").textContent).toBe("New message");
+  });
+
+  it("shows the notice after switching jurisdictions away and back", async () => {
+    sessionStorage.setItem(
+      key,
+      JSON.stringify([{ type: "human", content: "Old message", id: "old" }]),
+    );
+    const { router } = await renderConversation("/chat/or/eugene");
+    expect(screen.getByTestId("messages").textContent).toBe("");
+
+    await act(() => router.navigate("/chat/or/portland"));
+
+    expect(screen.getByTestId("messages").textContent).toBe(
+      `Old message|${notice}`,
+    );
+  });
+});
+
+describe("restored letter for a different issue", () => {
+  const key = "letter_messages:portland,";
+
+  beforeEach(() => {
+    sessionStorage.setItem(
+      key,
+      JSON.stringify([
+        { type: "human", content: "Portland, OR: Mold issue", id: "prompt" },
+        { type: "ai", content: "Old letter", id: "letter", complete: true },
+      ]),
+    );
+  });
+
+  async function openLetterWithIssue(issue: string) {
+    const { router } = await renderConversation("/issue");
+    fireEvent.change(screen.getByRole("textbox", { name: "issue" }), {
+      target: { value: issue },
+    });
+    await act(() => router.navigate("/letter/or/portland"));
+  }
+
+  it("generates a new letter when the current issue differs", async () => {
+    await openLetterWithIssue("Broken heater");
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("messages")).toHaveTextContent(
+          "Broken heater",
+        ),
+      { timeout: 2000 },
+    );
+    expect(screen.getByTestId("messages")).not.toHaveTextContent("Old letter");
+  });
+
+  it("restores the letter when the current issue matches", async () => {
+    await openLetterWithIssue("Mold issue");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("messages")).toHaveTextContent("Old letter"),
+    );
+  });
+});
+
+describe("fresh letter in Strict Mode", () => {
+  it("stores the initial prompt once", async () => {
+    await renderConversation("/letter/or/portland");
+
+    const stored = JSON.parse(
+      sessionStorage.getItem("letter_messages:portland,") ?? "[]",
+    );
+    expect(stored).toHaveLength(1);
+    expect(stored[0].type).toBe("human");
+  });
+});
+
+describe("letter response interruption notice", () => {
+  const notice =
+    "The response was interrupted. Please send your message again.";
+
+  it("adds a notice for a restored unanswered follow-up", async () => {
+    sessionStorage.setItem(
+      "letter_messages:portland,",
+      JSON.stringify([
+        { type: "human", content: "Prompt", id: "prompt" },
+        { type: "ai", content: "Letter", id: "letter", complete: true },
+        { type: "human", content: "Follow-up", id: "follow-up" },
+      ]),
+    );
+    await renderConversation("/letter/or/portland");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("messages").textContent).toBe(
+        `Prompt|Letter|Follow-up|${notice}`,
+      ),
+    );
   });
 });

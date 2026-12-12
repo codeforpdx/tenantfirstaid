@@ -115,10 +115,25 @@ describe("streamText", () => {
     const updateCall = mockSetMessages.mock.calls[1][0];
     const existingMessages = [
       new HumanMessage({ content: "User message", id: "999" }),
+      new AIMessage({ content: "", id: "1000001" }),
     ];
     const result = updateCall(existingMessages);
     expect(result).toHaveLength(2);
     expect(result[1].text).toContain("Sorry, I encountered an error");
+  });
+
+  it("should not add an error message to a conversation that was cleared mid-stream", async () => {
+    mockAddMessage.mockRejectedValue(new Error("Stream failed"));
+
+    await streamText({
+      addMessage: mockAddMessage,
+      setMessages: mockSetMessages,
+      housingLocation: { city: "portland", state: "or" },
+      setIsLoading: mockSetIsLoading,
+    } as StreamTextOptions);
+
+    const updateCall = mockSetMessages.mock.calls[1][0];
+    expect(updateCall([])).toEqual([]);
   });
 
   it("should silently stop without an error message when the request is aborted", async () => {
@@ -185,11 +200,11 @@ describe("streamText", () => {
       setIsLoading: mockSetIsLoading,
     } as StreamTextOptions);
 
-    expect(mockSetMessages).toHaveBeenCalledTimes(3); // 1 initial + 2 chunk updates
+    // 1 initial + 2 chunk updates + 1 marking the partial response complete.
+    expect(mockSetMessages).toHaveBeenCalledTimes(4);
 
-    const lastUpdateCall =
-      mockSetMessages.mock.calls[mockSetMessages.mock.calls.length - 1][0];
-    const updated = lastUpdateCall([
+    const lastChunkUpdate = mockSetMessages.mock.calls[2][0];
+    const updated = lastChunkUpdate([
       new AIMessage({ content: "", id: "1000001" }),
     ]);
     expect(updated[0].content).toBe(
@@ -245,6 +260,30 @@ describe("streamText", () => {
       }),
     ]);
     expect(completed[0].additional_kwargs.complete).toBe(true);
+  });
+
+  it("should keep a partial response the user saw when the stream ends without a done chunk", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockAddMessage.mockResolvedValue(
+      createMockReader(['{"type":"text","content":"Partial"}\n']),
+    );
+
+    await streamText({
+      addMessage: mockAddMessage,
+      setMessages: mockSetMessages,
+      housingLocation: { city: "portland", state: "or" },
+    } as StreamTextOptions);
+
+    const lastUpdate =
+      mockSetMessages.mock.calls[mockSetMessages.mock.calls.length - 1][0];
+    const [message] = lastUpdate([
+      new AIMessage({
+        content: '{"type":"text","content":"Partial"}\n',
+        id: "1000001",
+        additional_kwargs: { complete: false },
+      }),
+    ]);
+    expect(message.additional_kwargs.complete).toBe(true);
   });
 
   it("should not call onDone when stream ends without a done chunk", async () => {
