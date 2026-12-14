@@ -7,7 +7,11 @@ from unittest.mock import patch
 import pytest
 
 from tenantfirstaid.config import _AppConfig
-from tenantfirstaid.google_models import Gemini25ModelConfig, ModelConfig
+from tenantfirstaid.google_models import (
+    Gemini4ModelConfig,
+    Gemini25ModelConfig,
+    ModelConfig,
+)
 
 
 class TestAppConfig:
@@ -105,20 +109,33 @@ class TestAppConfig:
                 _AppConfig()
 
 
-def test_model_config_values():
+@pytest.mark.parametrize(
+    ("model_name", "temperature", "top_p", "thinking_level"),
+    [
+        ("gemini-2.5-pro", 0.1, 0.1, None),
+        ("gemini-4-hydrogen", None, None, "low"),
+    ],
+)
+def test_model_config_values(model_name, temperature, top_p, thinking_level, caplog):
     """Pin model config values that affect legal advice quality.
 
-    Low temperature and top_p produce consistent, citation-heavy responses
-    rather than creative ones. Changing these accidentally could degrade the
-    quality of legal guidance, so this test should break loudly.
+    Changing these accidentally could degrade the quality of legal guidance,
+    so this test should break loudly. Built from a fixed env, not the local .env.
     """
-    from tenantfirstaid.config import SINGLETON
+    caplog.set_level(logging.CRITICAL, logger="tenantfirstaid.google_auth")
+    env = {**TestAppConfig.REQUIRED_ENV, "MODEL_NAME": model_name}
+    with (
+        patch("tenantfirstaid.google_auth.Path.exists", return_value=False),
+        patch.dict("os.environ", env, clear=True),
+    ):
+        config = _AppConfig()
 
-    assert SINGLETON.MODEL_TEMPERATURE == 0.1
-    assert SINGLETON.TOP_P == 0.1
-    assert SINGLETON.MAX_TOKENS == 65535
-    assert isinstance(SINGLETON.SAFETY_SETTINGS, dict)
-    assert len(SINGLETON.SAFETY_SETTINGS) == 5
+    assert config.MODEL_TEMPERATURE == temperature
+    assert config.TOP_P == top_p
+    assert config.THINKING_LEVEL == thinking_level
+    assert config.MAX_TOKENS == 65535
+    assert isinstance(config.SAFETY_SETTINGS, dict)
+    assert len(config.SAFETY_SETTINGS) == 5
 
 
 class TestModelFamilyDispatch:
@@ -138,11 +155,23 @@ class TestModelFamilyDispatch:
         assert config.model_name == model_name
         assert config.thinking_budget == Gemini25ModelConfig.THINKING_BUDGET_DYNAMIC
 
+    @pytest.mark.parametrize("model_name", ["gemini-4-hydrogen", "gemini-4-neon"])
+    def test_gemini_4_names_resolve_to_the_4_family(self, model_name):
+        with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):
+            config = ModelConfig.from_env()
+        assert isinstance(config, Gemini4ModelConfig)
+        assert config.model_name == model_name
+        # Left to the model: 4.x reportedly ignores in-range sampling overrides.
+        assert config.temperature is None
+        assert config.top_p is None
+        assert config.thinking_level == "low"
+        assert not hasattr(config, "thinking_budget")
+
     @pytest.mark.parametrize(
         "model_name", ["gemini-3-pro", "gemini-2.0-flash", "gpt-4", "gemini"]
     )
     def test_unimplemented_family_raises(self, model_name):
-        # Refused rather than silently given 2.5-shaped settings: a 3.x model
+        # Refused rather than silently given another family's settings: a 3.x model
         # expects a discrete thinking level, so thinking_budget would not apply.
         with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):
             with pytest.raises(

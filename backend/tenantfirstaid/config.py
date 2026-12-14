@@ -9,11 +9,11 @@ in :mod:`~tenantfirstaid.google_auth`, :mod:`~tenantfirstaid.datastores`,
 respectively. Only something that needs the whole application belongs here.
 """
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Optional
 
 from .datastores import DATASTORE_PREFIX, CorpusConfig, DatastoreKey
 from .google_auth import GcpEnvironment
-from .google_models import Gemini25ModelConfig, ModelConfig
+from .google_models import Gemini4ModelConfig, Gemini25ModelConfig, ModelConfig
 
 if TYPE_CHECKING:
     from google.oauth2 import service_account
@@ -46,6 +46,7 @@ class _AppConfig:
         "TOP_P",
         "MAX_TOKENS",
         "THINKING_BUDGET",
+        "THINKING_LEVEL",
     )
 
     MODEL_NAME: str
@@ -62,14 +63,16 @@ class _AppConfig:
     """Whether to stream model reasoning as ``ReasoningChunk``s (env ``SHOW_MODEL_THINKING``, default false)."""
     SAFETY_SETTINGS: dict
     """Gemini harm-category thresholds; all set to OFF so statutory discussion is not blocked."""
-    MODEL_TEMPERATURE: float
-    """Sampling temperature, fixed low (0.1) for consistent legal citation output."""
-    TOP_P: float
-    """Nucleus-sampling top-p, fixed low (0.1) alongside the temperature."""
+    MODEL_TEMPERATURE: Optional[float]
+    """Sampling temperature: 0.1 on Gemini 2.5; ``None`` (model default) on 4.x."""
+    TOP_P: Optional[float]
+    """Nucleus-sampling top-p: 0.1 on Gemini 2.5; ``None`` (model default) on 4.x."""
     MAX_TOKENS: int
     """Maximum output tokens per response."""
-    THINKING_BUDGET: int
-    """Gemini thinking-token budget; ``-1`` lets the model size it dynamically."""
+    THINKING_BUDGET: Optional[int]
+    """Gemini 2.5 thinking-token budget (``-1`` is dynamic); ``None`` on 4.x."""
+    THINKING_LEVEL: Optional[str]
+    """Gemini 4 thinking level (fixed at ``low``); ``None`` on 2.5."""
 
     def __init__(self) -> None:
         """Compose the corpus and model configurations into the application's settings.
@@ -94,13 +97,6 @@ class _AppConfig:
         _corpus = CorpusConfig.from_env(_gcp)
         # No identity argument: the model settings involve no project.
         _model = ModelConfig.from_env()
-        # from_env already refuses every unimplemented family; this restates it
-        # where a type checker can use it, since THINKING_BUDGET below is 2.5-only.
-        if not isinstance(_model, Gemini25ModelConfig):
-            raise NotImplementedError(
-                f"[MODEL_NAME] {_model.model_name!r} names a family this "
-                "application cannot flatten."
-            )
 
         # Flattened rather than exposed as `.corpus` and `.model`: every caller of
         # this object wants both halves, so nesting would expose a structure they
@@ -124,10 +120,16 @@ class _AppConfig:
         self.MODEL_NAME: Final[str] = _model.model_name
         self.SHOW_MODEL_THINKING: Final[bool] = _model.show_thinking
         self.SAFETY_SETTINGS: Final[dict] = _model.safety_settings
-        self.MODEL_TEMPERATURE: Final[float] = _model.temperature
-        self.TOP_P: Final[float] = _model.top_p
+        self.MODEL_TEMPERATURE: Final[Optional[float]] = _model.temperature
+        self.TOP_P: Final[Optional[float]] = _model.top_p
         self.MAX_TOKENS: Final[int] = _model.max_tokens
-        self.THINKING_BUDGET: Final[int] = _model.thinking_budget
+        # Only 2.5 has a thinking budget; 4.x uses a thinking level instead.
+        self.THINKING_BUDGET: Final[Optional[int]] = (
+            _model.thinking_budget if isinstance(_model, Gemini25ModelConfig) else None
+        )
+        self.THINKING_LEVEL: Final[Optional[str]] = (
+            _model.thinking_level if isinstance(_model, Gemini4ModelConfig) else None
+        )
 
     def load_credentials(self) -> "Credentials | service_account.Credentials":
         """Load the credentials this configuration's identity names.

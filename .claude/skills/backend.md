@@ -34,7 +34,7 @@ See `backend/.env.example`. Key ones:
 
 | Variable | Description |
 |---|---|
-| `MODEL_NAME` | LLM model name (e.g. `gemini-2.5-pro`) |
+| `MODEL_NAME` | LLM model name (e.g. `gemini-4-hydrogen`) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Path to GCP credentials JSON |
 | `VERTEX_AI_DATASTORE_LAWS` | Vertex AI Search datastore ID for the laws corpus |
 | `LANGSMITH_API_KEY` | LangSmith API key (required for evaluations) |
