@@ -8,8 +8,8 @@ import pytest
 
 from tenantfirstaid.config import _AppConfig
 from tenantfirstaid.google_models import (
-    Gemini4ModelConfig,
     Gemini25ModelConfig,
+    GeminiHeliumModelConfig,
     ModelConfig,
 )
 
@@ -113,7 +113,7 @@ class TestAppConfig:
     ("model_name", "temperature", "top_p", "thinking_budget", "thinking_level"),
     [
         ("gemini-2.5-pro", 0.1, 0.1, Gemini25ModelConfig.THINKING_BUDGET_DYNAMIC, None),
-        ("gemini-4-hydrogen", None, None, None, "low"),
+        ("gemini-helium", None, None, None, None),
     ],
 )
 def test_model_config_values(
@@ -158,27 +158,34 @@ class TestModelFamilyDispatch:
         assert config.model_name == model_name
         assert config.thinking_budget == Gemini25ModelConfig.THINKING_BUDGET_DYNAMIC
 
-    @pytest.mark.parametrize("model_name", ["gemini-4-hydrogen", "gemini-4-neon"])
-    def test_gemini_4_names_resolve_to_the_4_family(self, model_name):
+    @pytest.mark.parametrize("model_name", ["gemini-helium", "gemini-helium-001"])
+    def test_gemini_helium_names_resolve_to_the_helium_family(self, model_name):
         with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):
             config = ModelConfig.from_env()
-        assert isinstance(config, Gemini4ModelConfig)
+        assert isinstance(config, GeminiHeliumModelConfig)
         assert config.model_name == model_name
-        # Left to the model: 4.x reportedly ignores in-range sampling overrides.
+        # Sampling and thinking depth are left to the model defaults.
         assert config.temperature is None
         assert config.top_p is None
-        assert config.thinking_level == "low"
+        assert config.thinking_level is None
         assert not hasattr(config, "thinking_budget")
 
     @pytest.mark.parametrize(
         "model_name",
-        ["gemini-3-pro", "gemini-2.0-flash", "gemini-40-pro", "gpt-4", "gemini"],
+        [
+            "gemini-3-pro",
+            "gemini-2.0-flash",
+            "gemini-4-hydrogen",
+            "gemini-helium2",
+            "gpt-4",
+            "gemini",
+        ],
     )
     def test_unimplemented_family_raises(self, model_name):
         # Refused rather than silently given another family's settings: 3.x and
-        # 4.x models use a discrete thinking level, so 2.5's thinking_budget
-        # does not apply, and unknown major versions should not silently reuse
-        # 4.x's settings either.
+        # 4.x models have different tuning knobs/defaults, so 2.5's
+        # thinking_budget does not apply, and unsupported models should not
+        # silently reuse Helium's settings either.
         with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):
             with pytest.raises(
                 NotImplementedError, match="not a supported model family"

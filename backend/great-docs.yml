@@ -268,7 +268,7 @@ reference:
           include_inherited: true
         - name: google_models.Gemini25ModelConfig
           include_inherited: true
-        - name: google_models.Gemini4ModelConfig
+        - name: google_models.GeminiHeliumModelConfig
           include_inherited: true
 
     - title: "Config · Application"

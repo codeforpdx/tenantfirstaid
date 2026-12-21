@@ -53,7 +53,7 @@ jobs:
 
     env:
       GOOGLE_CLOUD_LOCATION: global
-      MODEL_NAME: gemini-4-hydrogen
+      MODEL_NAME: gemini-helium
       SHOW_MODEL_THINKING: true
       # Any non-empty value satisfies the config singleton; the suite mocks every
       # GCP call, so this is deliberately not a real datastore ID.

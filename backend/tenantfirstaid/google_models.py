@@ -92,6 +92,15 @@ class ModelConfig:
         raise NotImplementedError
 
     @classmethod
+    def matches(cls, model_name: str) -> bool:
+        """Return whether ``model_name`` belongs to this family."""
+        if cls.MODEL_NAME_PREFIX.endswith("-"):
+            return model_name.startswith(cls.MODEL_NAME_PREFIX)
+        return model_name == cls.MODEL_NAME_PREFIX or model_name.startswith(
+            f"{cls.MODEL_NAME_PREFIX}-"
+        )
+
+    @classmethod
     def from_env(cls) -> "ModelConfig":
         """Read the model configuration from the environment.
 
@@ -117,7 +126,7 @@ class ModelConfig:
             )
 
         for family in _FAMILIES:
-            if model_name.startswith(family.MODEL_NAME_PREFIX):
+            if family.matches(model_name):
                 return family._for_model_name(model_name, env)
         supported = ", ".join(f.MODEL_NAME_PREFIX for f in _FAMILIES)
         raise NotImplementedError(
@@ -170,29 +179,29 @@ class Gemini25ModelConfig(ModelConfig):
 
 
 @dataclass(frozen=True)
-class Gemini4ModelConfig(ModelConfig):
-    """The Gemini 4 family, e.g. ``gemini-4-hydrogen``.
+class GeminiHeliumModelConfig(ModelConfig):
+    """The Gemini Helium family, i.e. ``gemini-helium``.
 
-    Temperature and top-p are left to the model's defaults (~1.0 temperature on
-    Gemini 3+/4.x, up from 0.1 on 2.5; ``seed=0`` does not make output
-    reproducible at that temperature), since 4.x reportedly ignores in-range
-    sampling overrides and evaluations support running at the default. Thinking
-    depth is set by :attr:`thinking_level`, which replaces 2.5's
+    Temperature, top-p, and thinking level are left to the model's defaults
+    (~1.0 temperature; default thinking level measured ≈ high), matching our
+    21x3 evaluation runs where default-thinking Helium scored 93.7% legal /
+    97.6% tone while running faster than low-thinking Hydrogen. Thinking depth
+    is expressed by :attr:`thinking_level`, which replaces 2.5's
     ``thinking_budget``.
     """
 
-    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-4-"
-    """Matches ``gemini-4-hydrogen`` and the rest of the family."""
+    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-helium"
+    """Matches ``gemini-helium`` and any hyphenated variants (e.g. ``gemini-helium-001``)."""
 
-    thinking_level: str
-    """Fixed at ``low``: about 2.3x faster than the default (high) for a small accuracy cost."""
+    thinking_level: Optional[str]
+    """``None`` leaves thinking depth at the model's default (high)."""
 
     @classmethod
     def _for_model_name(
         cls, model_name: str, env: Mapping[str, str]
-    ) -> "Gemini4ModelConfig":
+    ) -> "GeminiHeliumModelConfig":
         return cls(
-            thinking_level="low",
+            thinking_level=None,
             model_name=model_name,
             show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
             safety_settings=dict(_SAFETY_SETTINGS_ALL_OFF),
@@ -202,7 +211,10 @@ class Gemini4ModelConfig(ModelConfig):
         )
 
 
-_FAMILIES: tuple[type[ModelConfig], ...] = (Gemini25ModelConfig, Gemini4ModelConfig)
+_FAMILIES: tuple[type[ModelConfig], ...] = (
+    Gemini25ModelConfig,
+    GeminiHeliumModelConfig,
+)
 """Every family this code implements, in the order ``from_env`` tries them.
 
 Explicit rather than ``ModelConfig.__subclasses__()``, so support is stated rather

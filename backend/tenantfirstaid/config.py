@@ -13,7 +13,11 @@ from typing import TYPE_CHECKING, Final, Optional
 
 from .datastores import DATASTORE_PREFIX, CorpusConfig, DatastoreKey
 from .google_auth import GcpEnvironment
-from .google_models import Gemini4ModelConfig, Gemini25ModelConfig, ModelConfig
+from .google_models import (
+    Gemini25ModelConfig,
+    GeminiHeliumModelConfig,
+    ModelConfig,
+)
 
 if TYPE_CHECKING:
     from google.oauth2 import service_account
@@ -64,15 +68,15 @@ class _AppConfig:
     SAFETY_SETTINGS: dict
     """Gemini harm-category thresholds; all set to OFF so statutory discussion is not blocked."""
     MODEL_TEMPERATURE: Optional[float]
-    """Sampling temperature: 0.1 on Gemini 2.5; ``None`` (model default, ~1.0) on 4.x."""
+    """Sampling temperature: 0.1 on Gemini 2.5; ``None`` (model default, ~1.0) on Gemini Helium."""
     TOP_P: Optional[float]
-    """Nucleus-sampling top-p: 0.1 on Gemini 2.5; ``None`` (model default) on 4.x."""
+    """Nucleus-sampling top-p: 0.1 on Gemini 2.5; ``None`` (model default) on Gemini Helium."""
     MAX_TOKENS: int
     """Maximum output tokens per response."""
     THINKING_BUDGET: Optional[int]
-    """Gemini 2.5 thinking-token budget (``-1`` is dynamic); ``None`` on 4.x."""
+    """Gemini 2.5 thinking-token budget (``-1`` is dynamic); ``None`` on Gemini Helium."""
     THINKING_LEVEL: Optional[str]
-    """Gemini 4 thinking level (fixed at ``low``); ``None`` on 2.5."""
+    """Gemini Helium thinking level (``None`` uses the model default); ``None`` on 2.5."""
 
     def __init__(self) -> None:
         """Compose the corpus and model configurations into the application's settings.
@@ -123,12 +127,14 @@ class _AppConfig:
         self.MODEL_TEMPERATURE: Final[Optional[float]] = _model.temperature
         self.TOP_P: Final[Optional[float]] = _model.top_p
         self.MAX_TOKENS: Final[int] = _model.max_tokens
-        # Only 2.5 has a thinking budget; 4.x uses a thinking level instead.
+        # Only 2.5 has a thinking budget; Helium uses thinking_level (None = model default).
         self.THINKING_BUDGET: Final[Optional[int]] = (
             _model.thinking_budget if isinstance(_model, Gemini25ModelConfig) else None
         )
         self.THINKING_LEVEL: Final[Optional[str]] = (
-            _model.thinking_level if isinstance(_model, Gemini4ModelConfig) else None
+            _model.thinking_level
+            if isinstance(_model, GeminiHeliumModelConfig)
+            else None
         )
 
     def load_credentials(self) -> "Credentials | service_account.Credentials":
