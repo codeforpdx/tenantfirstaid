@@ -19,15 +19,15 @@
 
 ## Model settings
 
-| Model                     | Temperature   | Top-p         | Thinking                              | Max output | Safety  | Seed |
-| ------------------------- | ------------- | ------------- | ------------------------------------- | ---------- | ------- | ---- |
-| `gemini-2.5-pro`          | 0.1           | 0.1           | `thinking_budget=-1` (dynamic)        | 65,535     | all OFF | 0    |
-| `gemini-3.8-flash`        | model default | model default | model default level                   | 65,535     | all OFF | 0    |
-| `gemini-4-hydrogen`       | model default | model default | model default level (measured ≈ high) | 65,535     | all OFF | 0    |
-| `gemini-4-hydrogen` (low) | model default | model default | `low`¹                                | 65,535     | all OFF | 0    |
-| `gemini-4-neon` (low)     | model default | model default | `low`¹                                | 65,535     | all OFF | 0    |
+| Model                     | Temperature           | Top-p         | Thinking                              | Max output | Safety  | Seed |
+| ------------------------- | --------------------- | ------------- | ------------------------------------- | ---------- | ------- | ---- |
+| `gemini-2.5-pro`          | 0.1                   | 0.1           | `thinking_budget=-1` (dynamic)        | 65,535     | all OFF | 0    |
+| `gemini-3.8-flash`        | model default (~1.0)  | model default | model default level                   | 65,535     | all OFF | 0    |
+| `gemini-4-hydrogen`       | model default (~1.0)  | model default | model default level (measured ≈ high) | 65,535     | all OFF | 0    |
+| `gemini-4-hydrogen` (low) | model default (~1.0)  | model default | `low`¹                                | 65,535     | all OFF | 0    |
+| `gemini-4-neon` (low)     | model default (~1.0)  | model default | `low`¹                                | 65,535     | all OFF | 0    |
 
-¹ The smoke runs set this with an experimental `MODEL_THINKING_LEVEL` env var. This branch has no such var; it fixes `thinking_level="low"` in `Gemini4ModelConfig`.
+¹ The smoke runs set this with an experimental `MODEL_THINKING_LEVEL` env var. This branch has no such var; it fixes `thinking_level="low"` in `Gemini4ModelConfig._for_model_name` (`backend/tenantfirstaid/google_models.py`), so edit that value to repeat low/high thinking probes.
 
 ## Results
 
@@ -116,7 +116,7 @@ For reference, the 2026-11-26 21×3 runs: Hydrogen 85.7% legal / 88.9% tone, Neo
 - **Low thinking makes Hydrogen 2.3× faster for about 7 points of legal accuracy** (4.8 min vs 10.9 min; 83.3% vs 90.5%). The 7-point gap is 1.5 scenarios, within single-repetition noise. Low-effort Hydrogen is still about 17 points above 2.5 Pro on the same day.
 - **Neon at low thinking is the most accurate low-effort option** (88.1% legal, 97.6% tone) and the only model to pass S17. It is 1.6× slower than low-effort Hydrogen (7.7 vs 4.8 min) and costs 2× as much per token ($3 / $15 vs $1.50 / $7.50 per 1M, Gemini API pricing).
 - **429s come from Gemini 4 quota at high thinking, not from parallel runs.** Default-thinking Hydrogen alone hit 4 (each retried automatically; 7.2 s total back-off). Low-thinking Hydrogen and Neon, 2.5 Pro and 3.8 Flash alone hit none in their 21-run smoke tests, but low-thinking Hydrogen hit 7 over 63 runs.
-- **Hydrogen's slowness is the model, not the 429s.** Back-off accounts for about 2 s of its 10.9 min.
+- **Hydrogen's slowness is the model, not the 429s.** Back-off accounts for about 2 s wall-clock (at concurrency 4) of its 10.9 min.
 - **Hydrogen defaults to high thinking.** Single-prompt probe (one Oregon notice question):
 
   | Thinking level    | Thinking tokens | Response time    |
@@ -129,6 +129,6 @@ For reference, the 2026-11-26 21×3 runs: Hydrogen 85.7% legal / 88.9% tone, Neo
 
 - **3.8 Flash is dropped.** It is no more accurate than 2.5 Pro and is slower.
 - **The November runs were most likely real Gemini 4**, even though their `.eval_history` entries recorded `MODEL_NAME: gemini-2.5-pro`. Today's Hydrogen run matches them in score, weak scenarios (S17, S18) and 429 behaviour.
-- S17 (owner-occupied duplex) and S18 (condo owned by a unit owner) are weak for every model, which points to retrieval or the prompt rather than the model. S18 scored 0 in all three Hydrogen low repetitions.
+- S18 (condo owned by a unit owner) is weak for every model (0 in all three Hydrogen low repetitions), which points to retrieval or the prompt rather than the model. S17 (owner-occupied duplex) also failed in the single-repetition 2.5 Pro and Hydrogen smoke runs, though Hydrogen low recovered to 0.67 at 21×3.
 
-**Caveat:** apart from the 21×3 confirmation run, these are single-repetition runs, so one scenario moves a score by about 5 points.
+**Caveat:** apart from the 21×3 confirmation runs, these are single-repetition runs, so one scenario moves a score by about 5 points.

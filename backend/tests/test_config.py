@@ -110,13 +110,15 @@ class TestAppConfig:
 
 
 @pytest.mark.parametrize(
-    ("model_name", "temperature", "top_p", "thinking_level"),
+    ("model_name", "temperature", "top_p", "thinking_budget", "thinking_level"),
     [
-        ("gemini-2.5-pro", 0.1, 0.1, None),
-        ("gemini-4-hydrogen", None, None, "low"),
+        ("gemini-2.5-pro", 0.1, 0.1, Gemini25ModelConfig.THINKING_BUDGET_DYNAMIC, None),
+        ("gemini-4-hydrogen", None, None, None, "low"),
     ],
 )
-def test_model_config_values(model_name, temperature, top_p, thinking_level, caplog):
+def test_model_config_values(
+    model_name, temperature, top_p, thinking_budget, thinking_level, caplog
+):
     """Pin model config values that affect legal advice quality.
 
     Changing these accidentally could degrade the quality of legal guidance,
@@ -132,6 +134,7 @@ def test_model_config_values(model_name, temperature, top_p, thinking_level, cap
 
     assert config.MODEL_TEMPERATURE == temperature
     assert config.TOP_P == top_p
+    assert config.THINKING_BUDGET == thinking_budget
     assert config.THINKING_LEVEL == thinking_level
     assert config.MAX_TOKENS == 65535
     assert isinstance(config.SAFETY_SETTINGS, dict)
@@ -168,11 +171,14 @@ class TestModelFamilyDispatch:
         assert not hasattr(config, "thinking_budget")
 
     @pytest.mark.parametrize(
-        "model_name", ["gemini-3-pro", "gemini-2.0-flash", "gpt-4", "gemini"]
+        "model_name",
+        ["gemini-3-pro", "gemini-2.0-flash", "gemini-40-pro", "gpt-4", "gemini"],
     )
     def test_unimplemented_family_raises(self, model_name):
-        # Refused rather than silently given another family's settings: a 3.x model
-        # expects a discrete thinking level, so thinking_budget would not apply.
+        # Refused rather than silently given another family's settings: 3.x and
+        # 4.x models use a discrete thinking level, so 2.5's thinking_budget
+        # does not apply, and unknown major versions should not silently reuse
+        # 4.x's settings either.
         with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):
             with pytest.raises(
                 NotImplementedError, match="not a supported model family"

@@ -172,6 +172,9 @@ def run_evaluation(
         metadata={
             "LLM model name": SINGLETON.MODEL_NAME,
             "LLM model temperature": SINGLETON.MODEL_TEMPERATURE,
+            "LLM model top_p": SINGLETON.TOP_P,
+            "LLM thinking level": SINGLETON.THINKING_LEVEL,
+            "LLM thinking budget": SINGLETON.THINKING_BUDGET,
             "RAG Data Stores": SINGLETON.VERTEX_AI_DATASTORES,
         },
         max_concurrency=max_concurrency,

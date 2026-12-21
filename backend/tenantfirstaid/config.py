@@ -64,7 +64,7 @@ class _AppConfig:
     SAFETY_SETTINGS: dict
     """Gemini harm-category thresholds; all set to OFF so statutory discussion is not blocked."""
     MODEL_TEMPERATURE: Optional[float]
-    """Sampling temperature: 0.1 on Gemini 2.5; ``None`` (model default) on 4.x."""
+    """Sampling temperature: 0.1 on Gemini 2.5; ``None`` (model default, ~1.0) on 4.x."""
     TOP_P: Optional[float]
     """Nucleus-sampling top-p: 0.1 on Gemini 2.5; ``None`` (model default) on 4.x."""
     MAX_TOKENS: int

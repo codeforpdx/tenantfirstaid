@@ -43,6 +43,15 @@ def _strtobool(val: Optional[str]) -> bool:
     raise ValueError(f"Invalid truth value {val!r}")
 
 
+_SAFETY_SETTINGS_ALL_OFF: Mapping[HarmCategory, HarmBlockThreshold] = {
+    HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_UNSPECIFIED: HarmBlockThreshold.OFF,
+}
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     """What every Gemini family needs in order to be called.
@@ -124,12 +133,12 @@ class Gemini25ModelConfig(ModelConfig):
     Every value apart from ``MODEL_NAME`` is fixed in code, so the tuning is
     reproducible across deployments.
 
-    :attr:`thinking_budget` is here rather than on the base because 3.x expresses
-    thinking as a discrete ``thinking_level``, so the field itself does not
-    survive the transition.
+    :attr:`thinking_budget` is here rather than on the base because 3.x and 4.x
+    express thinking as a discrete ``thinking_level``, so the field itself does
+    not survive the transition.
     """
 
-    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-2.5"
+    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-2.5-"
     """Matches ``gemini-2.5-pro``, ``gemini-2.5-flash`` and the rest of the family."""
 
     THINKING_BUDGET_DYNAMIC: ClassVar[int] = -1
@@ -149,13 +158,7 @@ class Gemini25ModelConfig(ModelConfig):
         return cls(
             model_name=model_name,
             show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
-            safety_settings={
-                HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_UNSPECIFIED: HarmBlockThreshold.OFF,
-            },
+            safety_settings=dict(_SAFETY_SETTINGS_ALL_OFF),
             # Low temperature for consistent legal citation output.
             # Gemini 2.5 default is 0.7; Gemini 3+ defaults to 1.0.
             # https://reference.langchain.com/python/integrations/langchain_google_genai/ChatGoogleGenerativeAI/#langchain_google_genai.ChatGoogleGenerativeAI.temperature
@@ -170,12 +173,15 @@ class Gemini25ModelConfig(ModelConfig):
 class Gemini4ModelConfig(ModelConfig):
     """The Gemini 4 family, e.g. ``gemini-4-hydrogen``.
 
-    Temperature and top-p are left to the model's defaults, since 4.x reportedly
-    ignores in-range sampling overrides. Thinking depth is set by
-    :attr:`thinking_level`, which replaces 2.5's ``thinking_budget``.
+    Temperature and top-p are left to the model's defaults (~1.0 temperature on
+    Gemini 3+/4.x, up from 0.1 on 2.5; ``seed=0`` does not make output
+    reproducible at that temperature), since 4.x reportedly ignores in-range
+    sampling overrides and evaluations support running at the default. Thinking
+    depth is set by :attr:`thinking_level`, which replaces 2.5's
+    ``thinking_budget``.
     """
 
-    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-4"
+    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-4-"
     """Matches ``gemini-4-hydrogen`` and the rest of the family."""
 
     thinking_level: str
@@ -189,13 +195,7 @@ class Gemini4ModelConfig(ModelConfig):
             thinking_level="low",
             model_name=model_name,
             show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
-            safety_settings={
-                HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_UNSPECIFIED: HarmBlockThreshold.OFF,
-            },
+            safety_settings=dict(_SAFETY_SETTINGS_ALL_OFF),
             temperature=None,
             top_p=None,
             max_tokens=65535,
