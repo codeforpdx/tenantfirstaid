@@ -2,7 +2,6 @@
 
 **Date:** 2026-12-10
 **Goal:** Find a model at least as accurate as `gemini-2.5-pro` (production) and no slower than `gemini-4-neon`.
-**Previous round:** [gemini-4-hydrogen-vs-neon-eval.md](gemini-4-hydrogen-vs-neon-eval.md) (2026-11-26, 21×3).
 
 ## Setup (all runs)
 
@@ -39,7 +38,7 @@
 | `gemini-4-hydrogen` (low) | `tfa-gemini-4-hydrogen-low--7961db81`    | 83.3%     | 88.1% | 4.8 min              | 0    |
 | `gemini-4-neon` (low)     | `tfa-gemini-4-neon-low--2209c982`        | 88.1%     | 97.6% | 7.7 min              | 0    |
 
-For reference, the 2026-11-26 21×3 runs: Hydrogen 85.7% legal / 88.9% tone, Neon 91.3% / 95.2%, with Neon about 2× slower than Hydrogen.
+For reference, the earlier 2026-11-26 21×3 runs (`tfa-gemini-4-hydrogen-21x3--7cf9982c` / `tfa-gemini-4-neon-21x3--b30698d7`, with 429 retries): Hydrogen 85.7% legal / 88.9% tone (46s median), Neon 91.3% / 95.2% (98s median, ~2× slower).
 
 ## Confirmation runs (21×3)
 
