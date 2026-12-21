@@ -22,6 +22,7 @@ Usage:
 """
 
 import argparse
+import asyncio
 import statistics
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -35,6 +36,7 @@ from evaluate.langsmith_evaluators import (
     legal_correctness_evaluator,
     tone_evaluator,
 )
+from evaluate.langsmith_runs import query_runs, read_project
 from evaluate.results_display import ScenarioResult, print_consistency_stats
 
 # How many progress lines to emit during the thread-pool run.
@@ -54,11 +56,9 @@ def _fetch_runs_and_examples(
     experiment_name: str,
 ) -> List[Tuple[Any, Any]]:
     """Return (run, example) pairs for all root runs in an experiment."""
-    runs = list(
-        client.list_runs(
-            project_name=experiment_name,
-            is_root=True,
-        )
+    project = read_project(client, experiment_name)
+    runs = asyncio.run(
+        query_runs(client, project.id, "REFERENCE_EXAMPLE_ID", "INPUTS", "OUTPUTS")
     )
 
     pairs = []

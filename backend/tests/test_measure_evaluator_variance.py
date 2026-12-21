@@ -9,6 +9,7 @@ import pytest
 from evaluate.measure_evaluator_variance import (
     _ALL_EVALUATORS,
     _evaluate_once,
+    _fetch_runs_and_examples,
     _per_run_sigmas_from_scenario,
     measure_evaluator_variance,
 )
@@ -25,6 +26,26 @@ def _silence_stdout():
 
     with contextlib.redirect_stdout(io.StringIO()):
         yield
+
+
+def test_fetch_runs_resolves_experiment_and_skips_unlinked_runs():
+    client = MagicMock()
+    client.read_project.return_value.id = "project-id"
+    linked = MagicMock(reference_example_id="example-id")
+    client.runs.query.return_value.__aiter__.return_value = [
+        MagicMock(reference_example_id=None),
+        linked,
+    ]
+
+    pairs = _fetch_runs_and_examples(client, "my-experiment")
+
+    client.read_project.assert_called_once_with(project_name="my-experiment")
+    params = client.runs.query.call_args.kwargs
+    assert params["project_ids"] == ["project-id"]
+    assert params["is_root"] is True
+    assert set(params["selects"]) == {"ID", "REFERENCE_EXAMPLE_ID", "INPUTS", "OUTPUTS"}
+    client.read_example.assert_called_once_with("example-id")
+    assert pairs == [(linked, client.read_example.return_value)]
 
 
 # ── _evaluate_once ─────────────────────────────────────────────────────────────

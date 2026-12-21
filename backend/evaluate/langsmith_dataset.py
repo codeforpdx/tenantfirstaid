@@ -16,15 +16,16 @@ Usage examples:
     experiment stats <name-or-uuid>
     experiment markdown <name-or-uuid> ./traces.md
     runs exemplars <name-or-uuid> <scenario-id> --evaluator "legal correctness"
-    runs show <run-id>
-    runs trace <run-id>
-    runs trace <run-id> --verbose
+    runs show --project <name-or-uuid> <run-id> [<run-id> ...]
+    runs trace --project <name-or-uuid> <run-id>
+    runs trace --project <name-or-uuid> <run-id> --verbose
     prompt list
     prompt pull tfa-legal-correctness evaluators/legal_correctness.md
     prompt pull tfa-tone evaluators/tone.md --dry-run
 """
 
 import argparse
+import asyncio
 import difflib
 import functools
 import json
@@ -49,6 +50,7 @@ from langchain_core.prompts import (
 from langchain_core.runnables import RunnableSequence
 from langsmith import Client
 from langsmith import utils as langsmith_utils
+from langsmith.types import Run, RunSelectField
 
 from evaluate import tracing
 from evaluate.eval_history import (
@@ -58,6 +60,7 @@ from evaluate.eval_history import (
     find_entry,
     parse_frontmatter,
 )
+from evaluate.langsmith_runs import RETENTION_DAYS, query_runs, read_project
 from evaluate.results_display import ScenarioResult, print_consistency_stats
 
 EVALUATE_DIR = Path(__file__).parent
@@ -65,10 +68,6 @@ DEFAULT_SCHEMA = EVALUATE_DIR / "langsmith_example_schema.json"
 DEFAULT_DATASET_NAME = "tenant-legal-qa-scenarios"
 DEFAULT_JSONL = EVALUATE_DIR / "dataset-tenant-legal-qa-examples.jsonl"
 _SYSTEM_PROMPT_PATH = EVALUATE_DIR.parent / "tenantfirstaid" / "system_prompt.md"
-
-# LangSmith's default trace retention; queries reaching further back return
-# nothing older than this because expired traces are already purged.
-RETENTION_DAYS = 14
 
 # Sort fallback for examples the API returns without a creation timestamp.
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
@@ -215,18 +214,6 @@ def make_client() -> Client:
             "LANGSMITH_API_KEY environment variable not set. Cannot create LangSmith Client."
         )
     return Client(api_key=api_key)
-
-
-_UUID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
-)
-
-
-def _read_project(client: Client, name_or_id: str) -> Any:
-    """Read a LangSmith project by name or UUID."""
-    if _UUID_RE.match(name_or_id):
-        return client.read_project(project_id=name_or_id)
-    return client.read_project(project_name=name_or_id)
 
 
 # ── dataset subcommands ────────────────────────────────────────────────────────
@@ -1099,9 +1086,11 @@ def cmd_experiment_markdown(args: argparse.Namespace) -> None:
     start_time = datetime.now(timezone.utc) - timedelta(days=days)
 
     client = make_client()
-    p = _read_project(client, args.experiment)
+    p = read_project(client, args.experiment)
     runs = sorted(
-        client.list_runs(project_id=p.id, execution_order=1, start_time=start_time),
+        asyncio.run(
+            query_runs(client, p.id, "START_TIME", "INPUTS", min_start_time=start_time)
+        ),
         key=lambda r: r.start_time or datetime.min.replace(tzinfo=timezone.utc),
     )
 
@@ -1181,16 +1170,16 @@ def _index_scenario_ids(
     }
 
 
-def _experiment_scores(
+async def _experiment_scores(
     client: Any, project_id: Any
 ) -> tuple[int, dict[str, tuple[float, float]]]:
     """Return (run_count, {evaluator_key: (mean, pstdev)}) for an experiment.
 
     read_project does not reliably populate run_count or feedback_stats, so
-    we count runs and aggregate scores directly from list_runs/list_feedback.
+    we count runs and aggregate scores from the root runs and their feedback.
     """
 
-    runs = list(client.list_runs(project_id=project_id, execution_order=1))
+    runs = await query_runs(client, project_id)
     if not runs:
         return 0, {}
     run_ids = [r.id for r in runs]
@@ -1205,8 +1194,8 @@ def _experiment_scores(
 
 def cmd_experiment_show(args: argparse.Namespace) -> None:
     client = make_client()
-    p = _read_project(client, args.experiment)
-    run_count, scores = _experiment_scores(client, p.id)
+    p = read_project(client, args.experiment)
+    run_count, scores = asyncio.run(_experiment_scores(client, p.id))
     print(
         json.dumps(
             {
@@ -1228,9 +1217,11 @@ def cmd_experiment_show(args: argparse.Namespace) -> None:
 def cmd_experiment_compare(args: argparse.Namespace) -> None:
     client = make_client()
     p1, p2 = [
-        _read_project(client, name) for name in (args.experiment1, args.experiment2)
+        read_project(client, name) for name in (args.experiment1, args.experiment2)
     ]
-    (n1, scores1), (n2, scores2) = [_experiment_scores(client, p.id) for p in (p1, p2)]
+    with asyncio.Runner() as runner:
+        n1, scores1 = runner.run(_experiment_scores(client, p1.id))
+        n2, scores2 = runner.run(_experiment_scores(client, p2.id))
 
     def fmt(entry: tuple[float, float] | None) -> str:
         if entry is None:
@@ -1251,15 +1242,17 @@ def cmd_experiment_compare(args: argparse.Namespace) -> None:
 
 def cmd_experiment_results(args: argparse.Namespace) -> None:
     client = make_client()
-    p = _read_project(client, args.experiment)
-    for run in client.list_runs(project_id=p.id, execution_order=1):
+    p = read_project(client, args.experiment)
+    for run in asyncio.run(
+        query_runs(client, p.id, "INPUTS", "OUTPUTS", "FEEDBACK_STATS")
+    ):
         print(
             json.dumps(
                 {
                     "run_id": str(run.id),
                     "inputs": run.inputs,
                     "outputs": run.outputs,
-                    "feedback": run.feedback_stats,
+                    "feedback": run.to_dict().get("feedback_stats"),
                 }
             )
         )
@@ -1268,8 +1261,8 @@ def cmd_experiment_results(args: argparse.Namespace) -> None:
 def cmd_experiment_stats(args: argparse.Namespace) -> None:
     """Print per-scenario consistency stats with ASCII score distributions."""
     client = make_client()
-    p = _read_project(client, args.experiment)
-    runs = list(client.list_runs(project_id=p.id, execution_order=1))
+    p = read_project(client, args.experiment)
+    runs = asyncio.run(query_runs(client, p.id, "REFERENCE_EXAMPLE_ID", "INPUTS"))
     if not runs:
         print("No runs found.")
         return
@@ -1451,11 +1444,18 @@ def _collect_experiment_traces(client: Any, experiment: str) -> _ExperimentTrace
     independent retrieval sample, while ``example_id`` carries the scenario link
     used for per-STOPGAP filtering downstream.
     """
-    p = _read_project(client, experiment)
+    p = read_project(client, experiment)
 
     run_to_example: dict[str, str] = {}
     latest_run_time: datetime | None = None
-    for run in client.list_runs(project_id=p.id, execution_order=1):
+    with asyncio.Runner() as runner:
+        roots = runner.run(
+            query_runs(client, p.id, "REFERENCE_EXAMPLE_ID", "START_TIME")
+        )
+        tools = runner.run(
+            query_runs(client, p.id, "TRACE_ID", "INPUTS", "OUTPUTS", tools=True)
+        )
+    for run in roots:
         if run.reference_example_id:
             run_to_example[str(run.id)] = str(run.reference_example_id)
         if run.start_time and (
@@ -1465,9 +1465,9 @@ def _collect_experiment_traces(client: Any, experiment: str) -> _ExperimentTrace
 
     queries: set[str] = set()
     runs_by_id: dict[str, dict[str, Any]] = {}
-    for run in client.list_runs(project_id=p.id, run_type="tool"):
+    for run in tools:
         q = (run.inputs or {}).get("query")
-        if q:
+        if isinstance(q, str) and q:
             queries.add(q)
         root_id = str(run.trace_id)
         example_id = run_to_example.get(root_id)
@@ -1627,12 +1627,12 @@ def _datastore_unchanged_since_experiment(
 
 def cmd_run_list(args: argparse.Namespace) -> None:
     client = make_client()
-    p = _read_project(client, args.experiment)
+    p = read_project(client, args.experiment)
     headers = None if args.no_header else ("UUID", "NAME", "STATUS")
     _tabulate(
         [
-            (str(run.id), run.name or "", run.status or "")
-            for run in client.list_runs(project_id=p.id, execution_order=1)
+            (str(run.id), run.name or "", (run.status or "").lower())
+            for run in asyncio.run(query_runs(client, p.id, "NAME", "STATUS"))
         ],
         headers=headers,
     )
@@ -1642,15 +1642,15 @@ def cmd_run_exemplars(args: argparse.Namespace) -> None:
     """List runs for a specific scenario, sorted by evaluator score.
 
     Designed to replace the manual loop of:
-      runs scores → runs show (to check scenario) → runs trace --verbose.
+      runs scores → runs show (to check scenario) → runs trace --project <name-or-uuid> --verbose.
 
     Prints one row per run in the target scenario, sorted from lowest to highest
     score for the chosen evaluator, so the worst and best exemplars are easy to
-    pick for 'runs trace --verbose'.
+    pick for 'runs trace --project <name-or-uuid> --verbose'.
     """
     client = make_client()
-    p = _read_project(client, args.experiment)
-    runs = list(client.list_runs(project_id=p.id, execution_order=1))
+    p = read_project(client, args.experiment)
+    runs = asyncio.run(query_runs(client, p.id, "REFERENCE_EXAMPLE_ID", "INPUTS"))
     if not runs:
         print("No runs found.")
         return
@@ -1700,21 +1700,29 @@ def cmd_run_exemplars(args: argparse.Namespace) -> None:
 
 def cmd_run_show(args: argparse.Namespace) -> None:
     client = make_client()
-    for run_id in args.run_id:
-        run = client.read_run(run_id)
-        print(
-            json.dumps(
-                {
-                    "id": str(run.id),
-                    "name": run.name,
-                    "status": run.status,
-                    "inputs": run.inputs,
-                    "outputs": run.outputs,
-                    "error": run.error,
-                },
-                indent=2,
+    project_id = str(read_project(client, args.project).id)
+    with asyncio.Runner() as runner:
+        for run_id in args.run_id:
+            run = runner.run(
+                client.runs.retrieve(
+                    run_id,
+                    project_id=project_id,
+                    selects=["ID", "NAME", "STATUS", "INPUTS", "OUTPUTS", "ERROR"],
+                )
             )
-        )
+            print(
+                json.dumps(
+                    {
+                        "id": str(run.id),
+                        "name": run.name,
+                        "status": run.status.lower() if run.status else None,
+                        "inputs": run.inputs,
+                        "outputs": run.outputs,
+                        "error": run.error,
+                    },
+                    indent=2,
+                )
+            )
 
 
 def cmd_run_feedback(args: argparse.Namespace) -> None:
@@ -1737,8 +1745,28 @@ _TRACE_SNIP = 5000  # max chars shown per tool/llm content block before truncati
 
 def cmd_run_trace(args: argparse.Namespace) -> None:
     client = make_client()
-    run = client.read_run(args.run_id, load_child_runs=True)
+    project_id = str(read_project(client, args.project).id)
     verbose: bool = args.verbose
+    fields: list[RunSelectField] = ["ID", "TRACE_ID", "NAME", "RUN_TYPE", "STATUS"]
+    if verbose:
+        fields.extend(["INPUTS", "OUTPUTS"])
+    with asyncio.Runner() as runner:
+        run = runner.run(
+            client.runs.retrieve(args.run_id, project_id=project_id, selects=fields)
+        )
+        if not run.trace_id:
+            raise ValueError(f"Missing trace ID for run {args.run_id}")
+        trace = runner.run(
+            client.traces.list_runs(
+                run.trace_id, project_id=project_id, selects=[*fields, "PARENT_RUN_IDS"]
+            )
+        )
+
+    # SmithDB returns a flat trace, including ancestors and siblings of a selected subrun.
+    children: dict[str, list[Run]] = {}
+    for item in trace.items or []:
+        if item.parent_run_ids:
+            children.setdefault(item.parent_run_ids[-1], []).append(item)
 
     def _snip(text: str) -> str:
         if len(text) > _TRACE_SNIP:
@@ -1749,22 +1777,24 @@ def cmd_run_trace(args: argparse.Namespace) -> None:
 
     def print_run(r: Any, depth: int = 0) -> None:
         indent = "  " * depth
-        print(f"{indent}{r.name}  ({r.run_type})  status={r.status}")
+        run_type = (r.run_type or "").lower()
+        status = (r.status or "").lower()
+        print(f"{indent}{r.name}  ({run_type})  status={status}")
         if verbose:
-            if r.run_type == "tool":
+            if run_type == "tool":
                 for k, v in (r.inputs or {}).items():
                     print(f"{indent}  in  {k}: {v!r}")
                 raw = (r.outputs or {}).get("output", r.outputs)
                 text = raw if isinstance(raw, str) else json.dumps(raw)
                 print(f"{indent}  out {_snip(text)}")
-            elif r.run_type == "llm":
+            elif run_type == "llm":
                 # Show the last message in the output (the model reply).
                 generations = (r.outputs or {}).get("generations", [[]])
                 for gen_list in generations:
                     for gen in gen_list:
                         text = gen.get("text") or json.dumps(gen.get("message", {}))
                         print(f"{indent}  out {_snip(text)}")
-        for child in r.child_runs or []:
+        for child in children.get(r.id, []):
             print_run(child, depth + 1)
 
     print_run(run)
@@ -2494,7 +2524,7 @@ def build_parser() -> argparse.ArgumentParser:
         "exemplars",
         help=(
             "List runs for a specific scenario sorted by evaluator score — "
-            "worst to best — so you can pick UUIDs for 'runs trace --verbose'."
+            "worst to best — so you can pick UUIDs for 'runs trace --project <name-or-uuid> --verbose'."
         ),
     )
     p.add_argument(
@@ -2519,6 +2549,12 @@ def build_parser() -> argparse.ArgumentParser:
         "show", help="Print inputs, outputs, and status for one or more runs."
     )
     p.add_argument("run_id", nargs="+", help="One or more LangSmith run UUIDs.")
+    p.add_argument(
+        "--project",
+        required=True,
+        metavar="name-or-uuid",
+        help="LangSmith project or experiment owning the run(s).",
+    )
     p.set_defaults(func=cmd_run_show)
 
     p = runs_sub.add_parser("feedback", help="Print evaluator scores for a run.")
@@ -2532,6 +2568,12 @@ def build_parser() -> argparse.ArgumentParser:
         "-v",
         action="store_true",
         help="Include tool call arguments, tool responses, and LLM output at each node.",
+    )
+    p.add_argument(
+        "--project",
+        required=True,
+        metavar="name-or-uuid",
+        help="LangSmith project or experiment owning the run(s).",
     )
     p.set_defaults(func=cmd_run_trace)
 
