@@ -113,7 +113,7 @@ class TestAppConfig:
     ("model_name", "temperature", "top_p", "thinking_budget", "thinking_level"),
     [
         ("gemini-2.5-pro", 0.1, 0.1, Gemini25ModelConfig.THINKING_BUDGET_DYNAMIC, None),
-        ("gemini-helium", None, None, None, None),
+        ("gemini-helium", None, None, None, "medium"),
     ],
 )
 def test_model_config_values(
@@ -164,10 +164,10 @@ class TestModelFamilyDispatch:
             config = ModelConfig.from_env()
         assert isinstance(config, GeminiHeliumModelConfig)
         assert config.model_name == model_name
-        # Sampling and thinking depth are left to the model defaults.
+        # Sampling is left to the model defaults; thinking is pinned to medium.
         assert config.temperature is None
         assert config.top_p is None
-        assert config.thinking_level is None
+        assert config.thinking_level == "medium"
         assert not hasattr(config, "thinking_budget")
 
     @pytest.mark.parametrize(

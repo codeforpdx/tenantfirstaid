@@ -76,7 +76,7 @@ class _AppConfig:
     THINKING_BUDGET: Optional[int]
     """Gemini 2.5 thinking-token budget (``-1`` is dynamic); ``None`` on Gemini Helium."""
     THINKING_LEVEL: Optional[str]
-    """Gemini Helium thinking level (``None`` uses the model default); ``None`` on 2.5."""
+    """Gemini Helium thinking level (fixed at ``medium``); ``None`` on 2.5."""
 
     def __init__(self) -> None:
         """Compose the corpus and model configurations into the application's settings.
@@ -127,7 +127,7 @@ class _AppConfig:
         self.MODEL_TEMPERATURE: Final[Optional[float]] = _model.temperature
         self.TOP_P: Final[Optional[float]] = _model.top_p
         self.MAX_TOKENS: Final[int] = _model.max_tokens
-        # Only 2.5 has a thinking budget; Helium uses thinking_level (None = model default).
+        # Only 2.5 has a thinking budget; Helium uses a thinking level instead.
         self.THINKING_BUDGET: Final[Optional[int]] = (
             _model.thinking_budget if isinstance(_model, Gemini25ModelConfig) else None
         )

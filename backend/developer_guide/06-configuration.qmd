@@ -51,10 +51,10 @@ RAG tools when present. The value may be a bare datastore ID or a full
 - `SHOW_MODEL_THINKING` (default `false`) — surface model reasoning as
   `ReasoningChunk` objects. Intended for staging only.
 - Model tuning is fixed per model family in `google_models.py`: max tokens
-  `65535` across families; Gemini Helium (`gemini-helium`) leaves temperature,
-  top-p, and thinking level at the model defaults, while Gemini 2.5
-  (`gemini-2.5-*`) pins temperature `0.1`, top-p `0.1`, and a dynamic thinking
-  budget (`-1`).
+  `65535` across families; Gemini Helium (`gemini-helium`) leaves temperature
+  and top-p at the model defaults with `thinking_level="medium"`, while Gemini
+  2.5 (`gemini-2.5-*`) pins temperature `0.1`, top-p `0.1`, and a dynamic
+  thinking budget (`-1`).
 
 ::: {.callout-warning}
 Safety filters are turned off so statutory discussion (eviction, harassment,

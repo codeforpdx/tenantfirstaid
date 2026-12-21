@@ -28,7 +28,7 @@
 | `gemini-helium`           | model default (~1.0)  | model default | model default level (measured ≈ high) | 65,535     | all OFF | 0    |
 | `gemini-helium` (low)     | model default (~1.0)  | model default | `low`¹                                | 65,535     | all OFF | 0    |
 
-¹ The 2026-12-10 low-thinking smoke runs used an experimental `MODEL_THINKING_LEVEL` env var, and the 2026-12-21 Helium low-thinking runs temporarily edited `thinking_level` in `backend/tenantfirstaid/google_models.py`. This branch has no `MODEL_THINKING_LEVEL` env var; `GeminiHeliumModelConfig._for_model_name` fixes `thinking_level=None` (model default).
+¹ The 2026-12-10 low-thinking smoke runs used an experimental `MODEL_THINKING_LEVEL` env var, and the 2026-12-21 Helium low/default runs temporarily edited `thinking_level` in `backend/tenantfirstaid/google_models.py`. This branch has no `MODEL_THINKING_LEVEL` env var; `GeminiHeliumModelConfig._for_model_name` fixes `thinking_level="medium"`.
 
 ## Smoke test results (21×1)
 
@@ -88,7 +88,7 @@ For reference, the earlier 2026-11-26 21×3 runs (`tfa-gemini-4-hydrogen-21x3--7
 | S19 | 1.00                 | 1.00                | 0.83             | 0.83            | 1.00               | 1.00              | 0.00          | 0.50         |
 | S20 | 1.00                 | 0.67                | 1.00             | 1.00            | 1.00               | 1.00              | 1.00          | 1.00         |
 
-**Decision:** upgrade production to `gemini-helium` at default thinking (`thinking_level=None`, superseding the earlier `gemini-4-hydrogen` low-thinking selection). In 21×3 confirmation runs, default-thinking Helium scored **93.7% legal / 97.6% tone** — the highest of any model tested (including `gemini-4-neon` default at 91.3% / 95.2%), +9.6 points legal and +5.5 points tone above low-thinking Hydrogen, and +29.4 points legal above `gemini-2.5-pro` — while also running **1.46× faster** than low-thinking Hydrogen (11.1 min vs 16.2 min for 63 runs) with fewer rate-limit retries (3 vs 7). Helium default scored 1.00 on 19 of 21 scenarios (including S17 at 3/3), with only S8 (0.67) and S18 (0.00) below 1.00.
+**Decision:** upgrade production to `gemini-helium` at `thinking_level="medium"` (superseding the earlier `gemini-4-hydrogen` low-thinking selection). In 21×3 confirmation runs, `gemini-helium` outperformed every other tested family at both ends of the thinking range — **93.7% legal / 97.6% tone** at default (≈ high, 11.1 min for 63 runs, 3 retried 429s) and **86.5% legal / 95.1% tone** at `low` (8.8 min, 1 retried 429) — compared to `gemini-4-hydrogen` low (84.1% / 92.1%, 16.2 min, 7 retried 429s) and `gemini-2.5-pro` (64.3% / 90.4%). In live staging testing, default thinking felt noticeably slower because it defaults to high thinking (~3,245 reasoning tokens / 19.5 s in single-prompt probing) and triggers extra sequential RAG rounds (2.71 LLM calls/question vs 2.00 at `low`). Pinning `thinking_level="medium"` targets the latency/accuracy sweet spot between `low` and default (496 reasoning tokens / 4.3 s in single-prompt probing).
 
 ## Per-scenario legal correctness (21×1 smoke runs)
 
@@ -118,8 +118,7 @@ For reference, the earlier 2026-11-26 21×3 runs (`tfa-gemini-4-hydrogen-21x3--7
 
 ## Findings
 
-- **Helium at default thinking beats every tested model on both accuracy and speed.** In 21×3 confirmation, `gemini-helium` (default) reached **93.7% legal / 97.6% tone** in **11.1 min** (3 retried 429s, 5.6 s total back-off) — faster than low-thinking Hydrogen (16.2 min) while gaining +9.6 points on legal correctness and +5.5 points on tone.
-- **On Helium, default thinking is worth the small latency premium over `low`.** Unlike Hydrogen (where default thinking was 2.3× slower than `low`), Helium default is only ~26% slower than Helium low over 63 runs (11.1 vs 8.8 min) and gains +7.2 points legal (93.7% vs 86.5%) and +2.5 points tone (97.6% vs 95.1%).
+- **Helium beats Hydrogen across the board, but default thinking feels slow in live chat.** In 21×3 confirmation, `gemini-helium` (default) reached **93.7% legal / 97.6% tone** in **11.1 min** (3 retried 429s, 5.6 s back-off) and `gemini-helium` (low) reached **86.5% / 95.1%** in **8.8 min** (1 retried 429) — both faster and more accurate than low-thinking Hydrogen (84.1% / 92.1%, 16.2 min). However, eval wall-clock includes 126 judge calls; in live chat without a judge step, default thinking's extra sequential RAG calls (171 LLM calls across 63 scenarios = 2.71/question vs 2.00 on `low`) and deep thinking (~3.2k tokens) add noticeable wait time before the visible answer streams. Single-prompt probing puts `medium` at 496 reasoning tokens / 4.3 s (vs 278 / 2.7 s for `low` and 3,245 / 19.5 s for default).
 - **Low thinking makes Hydrogen 2.3× faster for about 7 points of legal accuracy** in smoke runs (4.8 min vs 10.9 min; 83.3% vs 90.5%). Low-effort Hydrogen was still about 20 points above 2.5 Pro at 21×3 (84.1% vs 64.3%).
 - **Neon at low thinking** scored 88.1% legal / 97.6% tone in its smoke run (7.7 min), at 2× Hydrogen's token price ($3 / $15 vs $1.50 / $7.50 per 1M, Gemini API pricing).
 - **429s come from Vertex AI quota under high thinking / sustained load, not from parallel experiments.** Over 63 runs at concurrency 4, Helium default hit 3 (retried, 5.6 s back-off), Helium low hit 1 (retried, 1.6 s), and Hydrogen low hit 7.

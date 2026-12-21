@@ -182,26 +182,28 @@ class Gemini25ModelConfig(ModelConfig):
 class GeminiHeliumModelConfig(ModelConfig):
     """The Gemini Helium family, i.e. ``gemini-helium``.
 
-    Temperature, top-p, and thinking level are left to the model's defaults
-    (~1.0 temperature; default thinking level measured ≈ high), matching our
-    21x3 evaluation runs where default-thinking Helium scored 93.7% legal /
-    97.6% tone while running faster than low-thinking Hydrogen. Thinking depth
-    is expressed by :attr:`thinking_level`, which replaces 2.5's
-    ``thinking_budget``.
+    Temperature (~1.0 default) and top-p are left to the model's defaults.
+    Thinking depth is fixed at :attr:`thinking_level` ``"medium"`` (replacing
+    2.5's ``thinking_budget``) to balance live chat responsiveness with
+    accuracy: default (``None``, measured ≈ high) scored 93.7% legal / 97.6%
+    tone in 21x3 evals but triggers ~3.2k reasoning tokens and extra RAG
+    round-trips in live chat, while ``"low"`` scored 86.5% / 95.1% with ~280
+    reasoning tokens and ``"medium"`` probed at ~496 reasoning tokens (4.3 s
+    vs 19.5 s at default).
     """
 
     MODEL_NAME_PREFIX: ClassVar[str] = "gemini-helium"
     """Matches ``gemini-helium`` and any hyphenated variants (e.g. ``gemini-helium-001``)."""
 
-    thinking_level: Optional[str]
-    """``None`` leaves thinking depth at the model's default (high)."""
+    thinking_level: str
+    """Fixed at ``medium`` to balance interactive chat latency and legal accuracy."""
 
     @classmethod
     def _for_model_name(
         cls, model_name: str, env: Mapping[str, str]
     ) -> "GeminiHeliumModelConfig":
         return cls(
-            thinking_level=None,
+            thinking_level="medium",
             model_name=model_name,
             show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
             safety_settings=dict(_SAFETY_SETTINGS_ALL_OFF),
