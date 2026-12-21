@@ -1089,7 +1089,7 @@ def cmd_experiment_markdown(args: argparse.Namespace) -> None:
     p = read_project(client, args.experiment)
     runs = sorted(
         asyncio.run(
-            query_runs(client, p.id, "START_TIME", "INPUTS", min_start_time=start_time)
+            query_runs(client, p, "START_TIME", "INPUTS", min_start_time=start_time)
         ),
         key=lambda r: r.start_time or datetime.min.replace(tzinfo=timezone.utc),
     )
@@ -1170,8 +1170,8 @@ def _index_scenario_ids(
     }
 
 
-async def _experiment_scores(
-    client: Any, project_id: Any
+def _experiment_scores(
+    client: Client, runs: list[Run]
 ) -> tuple[int, dict[str, tuple[float, float]]]:
     """Return (run_count, {evaluator_key: (mean, pstdev)}) for an experiment.
 
@@ -1179,10 +1179,9 @@ async def _experiment_scores(
     we count runs and aggregate scores from the root runs and their feedback.
     """
 
-    runs = await query_runs(client, project_id)
-    if not runs:
+    run_ids = [r.id for r in runs if r.id]
+    if not run_ids:
         return 0, {}
-    run_ids = [r.id for r in runs]
     raw: dict[str, list[float]] = {}
     for fb in client.list_feedback(run_ids=run_ids):
         if fb.score is not None:
@@ -1195,7 +1194,8 @@ async def _experiment_scores(
 def cmd_experiment_show(args: argparse.Namespace) -> None:
     client = make_client()
     p = read_project(client, args.experiment)
-    run_count, scores = asyncio.run(_experiment_scores(client, p.id))
+    runs = asyncio.run(query_runs(client, p))
+    run_count, scores = _experiment_scores(client, runs)
     print(
         json.dumps(
             {
@@ -1220,8 +1220,8 @@ def cmd_experiment_compare(args: argparse.Namespace) -> None:
         read_project(client, name) for name in (args.experiment1, args.experiment2)
     ]
     with asyncio.Runner() as runner:
-        n1, scores1 = runner.run(_experiment_scores(client, p1.id))
-        n2, scores2 = runner.run(_experiment_scores(client, p2.id))
+        n1, scores1 = _experiment_scores(client, runner.run(query_runs(client, p1)))
+        n2, scores2 = _experiment_scores(client, runner.run(query_runs(client, p2)))
 
     def fmt(entry: tuple[float, float] | None) -> str:
         if entry is None:
@@ -1244,7 +1244,7 @@ def cmd_experiment_results(args: argparse.Namespace) -> None:
     client = make_client()
     p = read_project(client, args.experiment)
     for run in asyncio.run(
-        query_runs(client, p.id, "INPUTS", "OUTPUTS", "FEEDBACK_STATS")
+        query_runs(client, p, "INPUTS", "OUTPUTS", "FEEDBACK_STATS")
     ):
         print(
             json.dumps(
@@ -1252,7 +1252,14 @@ def cmd_experiment_results(args: argparse.Namespace) -> None:
                     "run_id": str(run.id),
                     "inputs": run.inputs,
                     "outputs": run.outputs,
-                    "feedback": run.to_dict().get("feedback_stats"),
+                    "feedback": (
+                        {
+                            key: stats.to_dict()
+                            for key, stats in run.feedback_stats.items()
+                        }
+                        if run.feedback_stats is not None
+                        else None
+                    ),
                 }
             )
         )
@@ -1262,7 +1269,7 @@ def cmd_experiment_stats(args: argparse.Namespace) -> None:
     """Print per-scenario consistency stats with ASCII score distributions."""
     client = make_client()
     p = read_project(client, args.experiment)
-    runs = asyncio.run(query_runs(client, p.id, "REFERENCE_EXAMPLE_ID", "INPUTS"))
+    runs = asyncio.run(query_runs(client, p, "REFERENCE_EXAMPLE_ID", "INPUTS"))
     if not runs:
         print("No runs found.")
         return
@@ -1449,11 +1456,9 @@ def _collect_experiment_traces(client: Any, experiment: str) -> _ExperimentTrace
     run_to_example: dict[str, str] = {}
     latest_run_time: datetime | None = None
     with asyncio.Runner() as runner:
-        roots = runner.run(
-            query_runs(client, p.id, "REFERENCE_EXAMPLE_ID", "START_TIME")
-        )
+        roots = runner.run(query_runs(client, p, "REFERENCE_EXAMPLE_ID", "START_TIME"))
         tools = runner.run(
-            query_runs(client, p.id, "TRACE_ID", "INPUTS", "OUTPUTS", tools=True)
+            query_runs(client, p, "TRACE_ID", "INPUTS", "OUTPUTS", tools=True)
         )
     for run in roots:
         if run.reference_example_id:
@@ -1632,7 +1637,7 @@ def cmd_run_list(args: argparse.Namespace) -> None:
     _tabulate(
         [
             (str(run.id), run.name or "", (run.status or "").lower())
-            for run in asyncio.run(query_runs(client, p.id, "NAME", "STATUS"))
+            for run in asyncio.run(query_runs(client, p, "NAME", "STATUS"))
         ],
         headers=headers,
     )
@@ -1650,7 +1655,7 @@ def cmd_run_exemplars(args: argparse.Namespace) -> None:
     """
     client = make_client()
     p = read_project(client, args.experiment)
-    runs = asyncio.run(query_runs(client, p.id, "REFERENCE_EXAMPLE_ID", "INPUTS"))
+    runs = asyncio.run(query_runs(client, p, "REFERENCE_EXAMPLE_ID", "INPUTS"))
     if not runs:
         print("No runs found.")
         return
@@ -2424,7 +2429,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print per-run inputs, outputs, and evaluator scores as JSONL.",
         description=(
             "Stream one JSON object per run to stdout: inputs, model outputs, "
-            "and evaluator feedback scores. "
+            "and evaluator feedback scores. The feedback object maps evaluator keys "
+            "to SmithDB feedback stats (for example, avg and comments). "
             "Useful for inspecting individual results or piping to jq / other tools."
         ),
     )

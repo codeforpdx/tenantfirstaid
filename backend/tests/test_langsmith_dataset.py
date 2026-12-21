@@ -10,6 +10,8 @@ from uuid import UUID, uuid4
 import httpx2
 import pytest
 from langsmith import Client
+from langsmith.schemas import TracerSessionResult
+from langsmith.types import Run
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -1951,7 +1953,10 @@ def _query_result(runs):
 
 def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(capsys):
     project_id = uuid4()
-    older = datetime.now(timezone.utc) - timedelta(days=3)
+    start = datetime.now(timezone.utc) - timedelta(days=60)
+    project = TracerSessionResult(
+        id=project_id, tenant_id=uuid4(), reference_dataset_id=None, start_time=start
+    )
     requests = []
 
     async def send(request, **kwargs):
@@ -1977,9 +1982,7 @@ def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(capsys):
     )
     with (
         patch("evaluate.langsmith_dataset.make_client", return_value=client),
-        patch.object(
-            Client, "read_project", return_value=_make_project("test", str(project_id))
-        ),
+        patch.object(Client, "read_project", return_value=project),
         patch.object(httpx2.AsyncClient, "send", side_effect=send),
     ):
         cmd_experiment_results(MagicMock(experiment="test"))
@@ -1987,12 +1990,37 @@ def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(capsys):
     first, second = requests
     assert first["is_root"] is True
     assert first["project_ids"] == [str(project_id)]
-    assert datetime.fromisoformat(first["min_start_time"]) < older
+    assert datetime.fromisoformat(first["min_start_time"]) == start
     assert set(first["selects"]) == {"ID", "INPUTS", "OUTPUTS", "FEEDBACK_STATS"}
     assert second == {**first, "cursor": "next"}
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [row["run_id"] for row in rows] == ["1", "2"]
     assert rows[1]["feedback"] == {"tone": {"avg": 0.5}}
+
+
+def test_missing_project_timestamp_uses_retention_window():
+    client = MagicMock()
+    client.read_project.return_value = TracerSessionResult(
+        id=uuid4(), tenant_id=uuid4(), reference_dataset_id=None
+    )
+    client.runs.query.return_value = _query_result([])
+    window = timedelta(days=RETENTION_DAYS)
+    before = datetime.now(timezone.utc) - window
+    with patch("evaluate.langsmith_dataset.make_client", return_value=client):
+        cmd_experiment_show(MagicMock(experiment="test"))
+    since = client.runs.query.call_args.kwargs["min_start_time"]
+    assert before <= since <= datetime.now(timezone.utc) - window
+
+
+def test_experiment_results_distinguishes_empty_and_missing_feedback(capsys):
+    client = MagicMock()
+    client.runs.query.return_value = _query_result(
+        [Run(id="one", feedback_stats={}), Run(id="two")]
+    )
+    with patch("evaluate.langsmith_dataset.make_client", return_value=client):
+        cmd_experiment_results(MagicMock(experiment="test"))
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["feedback"] for row in rows] == [{}, None]
 
 
 def _make_run(run_id=None, example_id=None, query=None):
@@ -2018,56 +2046,48 @@ def _make_feedback(run_id, key, score):
     return fb
 
 
-@pytest.mark.asyncio
-async def test_experiment_scores_no_runs():
+def test_experiment_scores_no_runs():
     client = MagicMock()
-    client.runs.query.return_value = _query_result([])
-    count, scores = await _experiment_scores(client, "proj-id")
+    count, scores = _experiment_scores(client, [])
     assert count == 0
     assert scores == {}
 
 
-@pytest.mark.asyncio
-async def test_experiment_scores_aggregates_mean_and_pstdev():
+def test_experiment_scores_aggregates_mean_and_pstdev():
     run = _make_run()
     client = MagicMock()
-    client.runs.query.return_value = _query_result([run])
     client.list_feedback.return_value = [
         _make_feedback(run.id, "legal correctness", 1.0),
         _make_feedback(run.id, "legal correctness", 0.5),
         _make_feedback(run.id, "legal correctness", 0.5),
     ]
-    count, scores = await _experiment_scores(client, "proj-id")
+    count, scores = _experiment_scores(client, [run])
     assert count == 1
     mean, std = scores["legal correctness"]
     assert round(mean, 4) == round(2.0 / 3.0, 4)
     assert std > 0
 
 
-@pytest.mark.asyncio
-async def test_experiment_scores_ignores_none_score():
+def test_experiment_scores_ignores_none_score():
     run = _make_run()
     client = MagicMock()
-    client.runs.query.return_value = _query_result([run])
     client.list_feedback.return_value = [
         _make_feedback(run.id, "tone", None),
         _make_feedback(run.id, "tone", 1.0),
     ]
-    _, scores = await _experiment_scores(client, "proj-id")
+    _, scores = _experiment_scores(client, [run])
     mean, _ = scores["tone"]
     assert mean == 1.0
 
 
-@pytest.mark.asyncio
-async def test_experiment_scores_multiple_evaluator_keys():
+def test_experiment_scores_multiple_evaluator_keys():
     run = _make_run()
     client = MagicMock()
-    client.runs.query.return_value = _query_result([run])
     client.list_feedback.return_value = [
         _make_feedback(run.id, "legal correctness", 1.0),
         _make_feedback(run.id, "tone", 0.5),
     ]
-    _, scores = await _experiment_scores(client, "proj-id")
+    _, scores = _experiment_scores(client, [run])
     assert set(scores.keys()) == {"legal correctness", "tone"}
 
 

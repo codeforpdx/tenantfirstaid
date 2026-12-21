@@ -55,10 +55,13 @@ def _fetch_runs_and_examples(
     client: Client,
     experiment_name: str,
 ) -> List[Tuple[Any, Any]]:
-    """Return (run, example) pairs for all root runs in an experiment."""
+    """Return (run, example) pairs for all root runs in an experiment.
+
+    This synchronous CLI helper starts its own event loop for the run query.
+    """
     project = read_project(client, experiment_name)
     runs = asyncio.run(
-        query_runs(client, project.id, "REFERENCE_EXAMPLE_ID", "INPUTS", "OUTPUTS")
+        query_runs(client, project, "REFERENCE_EXAMPLE_ID", "INPUTS", "OUTPUTS")
     )
 
     pairs = []

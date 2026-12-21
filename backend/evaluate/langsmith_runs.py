@@ -2,12 +2,12 @@
 
 import re
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
 
 from langsmith import Client
+from langsmith.schemas import TracerSession, TracerSessionResult
 from langsmith.types import Run, RunQueryV2Params, RunSelectField
 
-# Match the workspace's trace retention, not the query API's one-day default.
+# Markdown export limit and fallback for projects without a creation timestamp.
 RETENTION_DAYS = 14
 
 _UUID_RE = re.compile(
@@ -15,7 +15,7 @@ _UUID_RE = re.compile(
 )
 
 
-def read_project(client: Client, name_or_id: str):
+def read_project(client: Client, name_or_id: str) -> TracerSessionResult:
     """Read a LangSmith project by name or UUID."""
     if _UUID_RE.match(name_or_id):
         return client.read_project(project_id=name_or_id)
@@ -24,18 +24,20 @@ def read_project(client: Client, name_or_id: str):
 
 async def query_runs(
     client: Client,
-    project_id: UUID | str,
+    project: TracerSession,
     *fields: RunSelectField,
     min_start_time: datetime | None = None,
     tools: bool = False,
 ) -> list[Run]:
     """Collect every page of root runs or tool calls with the requested fields."""
-    since = min_start_time or datetime.now(timezone.utc) - timedelta(
-        days=RETENTION_DAYS
-    )
+    # The SDK fills an omitted project start time with "now", hiding all existing runs.
+    if min_start_time is None and "start_time" in project.model_fields_set:
+        min_start_time = project.start_time
+    if min_start_time is None:
+        min_start_time = datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
     params: RunQueryV2Params = {
-        "project_ids": [str(project_id)],
-        "min_start_time": since,
+        "project_ids": [str(project.id)],
+        "min_start_time": min_start_time,
         "selects": ["ID", *fields],
     }
     if tools:
