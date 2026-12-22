@@ -184,12 +184,10 @@ class GeminiHeliumModelConfig(ModelConfig):
 
     Temperature (~1.0 default) and top-p are left to the model's defaults.
     Thinking depth is fixed at :attr:`thinking_level` ``"medium"`` (replacing
-    2.5's ``thinking_budget``) to balance live chat responsiveness with
-    accuracy: default (``None``, measured ≈ high) scored 93.7% legal / 97.6%
-    tone in 21x3 evals but triggers ~3.2k reasoning tokens and extra RAG
-    round-trips in live chat, while ``"low"`` scored 86.5% / 95.1% with ~280
-    reasoning tokens and ``"medium"`` probed at ~496 reasoning tokens (4.3 s
-    vs 19.5 s at default).
+    2.5's ``thinking_budget``): in 21x3 evals it scored 90.5% legal / 97.6%
+    tone in 8.4 min with 0 HTTP 429s (vs 86.5% / 95.1% in 8.8 min at ``"low"``
+    and 93.7% / 97.6% in 11.1 min at default high, which adds noticeable
+    live-chat wait time from ~3.2k reasoning tokens and extra RAG rounds).
     """
 
     MODEL_NAME_PREFIX: ClassVar[str] = "gemini-helium"

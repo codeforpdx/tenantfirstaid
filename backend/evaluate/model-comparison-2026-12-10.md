@@ -11,7 +11,7 @@
 | Repetitions     | 1 (smoke test), except the 21×3 confirmation runs                                                                        |
 | Concurrency     | `--max-concurrency 4`, one experiment at a time                                                                          |
 | Evaluators      | legal correctness, appropriate tone (LLM judge `gemini-3-flash-preview`)                                                 |
-| Code            | 2026-12-10 runs: `f65be28` + uncommitted model-config changes (and `065350b` for 2.5 Pro 21×3); 2026-12-21 Helium runs: `744c9a0` + temporary `gemini-helium` config in `google_models.py` |
+| Code            | 2026-12-10 runs: `f65be28` + uncommitted model-config changes (and `065350b` for 2.5 Pro 21×3); 2026-12-21 Helium low/default runs: `744c9a0` + temporary `gemini-helium` config; Helium medium 21×3: `efbfedc`, clean tree |
 | Vertex location | `global`                                                                                                                 |
 | Datastores      | laws `city-state-law-search-05082026-edition_1778291174231`, Oregon Law Help `oregon-law-help-search-2026_1775704132316` |
 | Model selection | `MODEL_NAME` in `backend/.env` (one line; the last duplicate wins)                                                       |
@@ -26,6 +26,7 @@
 | `gemini-4-hydrogen` (low) | model default (~1.0)  | model default | `low`¹                                | 65,535     | all OFF | 0    |
 | `gemini-4-neon` (low)     | model default (~1.0)  | model default | `low`¹                                | 65,535     | all OFF | 0    |
 | `gemini-helium`           | model default (~1.0)  | model default | model default level (measured ≈ high) | 65,535     | all OFF | 0    |
+| `gemini-helium` (medium)  | model default (~1.0)  | model default | `medium`¹                             | 65,535     | all OFF | 0    |
 | `gemini-helium` (low)     | model default (~1.0)  | model default | `low`¹                                | 65,535     | all OFF | 0    |
 
 ¹ The 2026-12-10 low-thinking smoke runs used an experimental `MODEL_THINKING_LEVEL` env var, and the 2026-12-21 Helium low/default runs temporarily edited `thinking_level` in `backend/tenantfirstaid/google_models.py`. This branch has no `MODEL_THINKING_LEVEL` env var; `GeminiHeliumModelConfig._for_model_name` fixes `thinking_level="medium"`.
@@ -48,47 +49,47 @@ For reference, the earlier 2026-11-26 21×3 runs (`tfa-gemini-4-hydrogen-21x3--7
 
 ## Confirmation runs (21×3)
 
-| Setting    | Helium default                                             | Helium low                                                 | Hydrogen low                                               | 2.5 Pro                                       |
-| ---------- | ---------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------- |
-| Experiment | `tfa-gemini-helium-21x3--107ef386`                         | `tfa-gemini-helium-low-21x3--b1fa2989`                     | `tfa-gemini-4-hydrogen-low-21x3--69fc6184`                 | `tfa-gemini-2.5-pro-21x3--9bf9982c`           |
-| Date       | 2026-12-21                                                 | 2026-12-21                                                 | 2026-12-10                                                 | 2026-12-11                                    |
-| Code       | `744c9a0` + `gemini-helium` (`thinking_level=None`)        | `744c9a0` + `gemini-helium` (`thinking_level="low"`)       | `f65be28` + the uncommitted changes that became `065350b`  | `065350b`, clean tree                         |
-| Model      | `thinking_level=None`; temperature / top-p model default   | `thinking_level="low"`; temperature / top-p model default  | `thinking_level="low"`; temperature / top-p model default  | `thinking_budget=-1`; temperature / top-p 0.1 |
-| Run        | 21 scenarios × 3 repetitions, `--max-concurrency 4`, alone | same                                                       | same                                                       | same                                          |
+| Setting    | Helium medium                                              | Helium default                                             | Helium low                                                 | Hydrogen low                                               | 2.5 Pro                                       |
+| ---------- | ---------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------- |
+| Experiment | `tfa-gemini-helium-medium-21x3--8d82e40d`                  | `tfa-gemini-helium-21x3--107ef386`                         | `tfa-gemini-helium-low-21x3--b1fa2989`                     | `tfa-gemini-4-hydrogen-low-21x3--69fc6184`                 | `tfa-gemini-2.5-pro-21x3--9bf9982c`           |
+| Date       | 2026-12-21                                                 | 2026-12-21                                                 | 2026-12-21                                                 | 2026-12-10                                                 | 2026-12-11                                    |
+| Code       | `efbfedc`, clean tree                                      | `744c9a0` + `gemini-helium` (`thinking_level=None`)        | `744c9a0` + `gemini-helium` (`thinking_level="low"`)       | `f65be28` + the uncommitted changes that became `065350b`  | `065350b`, clean tree                         |
+| Model      | `thinking_level="medium"`; temperature / top-p default     | `thinking_level=None`; temperature / top-p model default   | `thinking_level="low"`; temperature / top-p model default  | `thinking_level="low"`; temperature / top-p model default  | `thinking_budget=-1`; temperature / top-p 0.1 |
+| Run        | 21 scenarios × 3 repetitions, `--max-concurrency 4`, alone | same                                                       | same                                                       | same                                                       | same                                          |
 
-| Metric      | Helium default (21×3) | Helium low (21×3) | Hydrogen low (21×3) | 2.5 Pro (21×3) | Hydrogen default (Nov, 21×3) | Neon default (Nov, 21×3) |
-| ----------- | --------------------- | ----------------- | ------------------- | -------------- | ---------------------------- | ------------------------ |
-| Legal       | **93.7%**             | 86.5%             | 84.1%               | 64.3%          | 85.7%                        | 91.3%                    |
-| Tone        | **97.6%**             | 95.1%             | 92.1%               | 90.4%          | 88.9%                        | 95.2%                    |
-| Wall-clock  | 11.1 min (63 runs)    | **8.8 min** (63 runs) | 16.2 min (63 runs)  | not recorded   | —                            | —                        |
-| 429s        | 3 (all retried)       | 1 (retried)       | 7 (all retried)     | not recorded   | 4 (retried)                  | 5 (retried)              |
-| Failed runs | 0                     | 0                 | 0                   | 0              | 0 after retry                | 0 after retry            |
+| Metric      | Helium medium (21×3) | Helium default (21×3) | Helium low (21×3) | Hydrogen low (21×3) | 2.5 Pro (21×3) | Hydrogen default (Nov, 21×3) | Neon default (Nov, 21×3) |
+| ----------- | -------------------- | --------------------- | ----------------- | ------------------- | -------------- | ---------------------------- | ------------------------ |
+| Legal       | 90.5%                | **93.7%**             | 86.5%             | 84.1%               | 64.3%          | 85.7%                        | 91.3%                    |
+| Tone        | **97.6%**            | **97.6%**             | 95.1%             | 92.1%               | 90.4%          | 88.9%                        | 95.2%                    |
+| Wall-clock  | **8.4 min** (63 runs) | 11.1 min (63 runs)   | 8.8 min (63 runs) | 16.2 min (63 runs)  | not recorded   | —                            | —                        |
+| 429s        | **0**                | 3 (all retried)       | 1 (retried)       | 7 (all retried)     | not recorded   | 4 (retried)                  | 5 (retried)              |
+| Failed runs | 0                    | 0                     | 0                 | 0                   | 0              | 0 after retry                | 0 after retry            |
 
-| ID  | Helium default legal | Helium default tone | Helium low legal | Helium low tone | Hydrogen low legal | Hydrogen low tone | 2.5 Pro legal | 2.5 Pro tone |
-| --- | -------------------- | ------------------- | ---------------- | --------------- | ------------------ | ----------------- | ------------- | ------------ |
-| S0  | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 1.00              | 1.00          | 1.00         |
-| S1  | 1.00                 | 1.00                | 0.83             | 0.63            | 1.00               | 0.50              | 0.83          | 1.00         |
-| S2  | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 1.00              | 1.00          | 1.00         |
-| S3  | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 1.00              | 1.00          | 0.83         |
-| S4  | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 1.00              | 1.00          | 1.00         |
-| S5  | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 1.00              | 1.00          | 0.83         |
-| S6  | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 0.83              | 1.00          | 1.00         |
-| S7  | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 1.00              | 0.50          | 0.83         |
-| S8  | 0.67                 | 0.83                | 0.33             | 1.00            | 0.67               | 1.00              | 0.50          | 0.83         |
-| S9  | 1.00                 | 1.00                | 1.00             | 1.00            | 0.83               | 1.00              | 0.33          | 0.67         |
-| S10 | 1.00                 | 1.00                | 1.00             | 1.00            | 1.00               | 0.83              | 1.00          | 1.00         |
-| S11 | 1.00                 | 1.00                | 1.00             | 0.83            | 0.50               | 0.67              | 0.33          | 1.00         |
-| S12 | 1.00                 | 1.00                | 0.67             | 1.00            | 0.83               | 1.00              | 0.67          | 1.00         |
-| S13 | 1.00                 | 1.00                | 1.00             | 1.00            | 0.50               | 1.00              | 0.50          | 1.00         |
-| S14 | 1.00                 | 1.00                | 1.00             | 0.67            | 1.00               | 0.67              | 1.00          | 1.00         |
-| S15 | 1.00                 | 1.00                | 0.83             | 1.00            | 0.83               | 0.83              | 0.00          | 1.00         |
-| S16 | 1.00                 | 1.00                | 0.83             | 1.00            | 0.83               | 1.00              | 0.67          | 1.00         |
-| S17 | 1.00                 | 1.00                | 0.00             | 1.00            | 0.67               | 1.00              | 0.00          | 0.67         |
-| S18 | 0.00                 | 1.00                | 0.83             | 1.00            | 0.00               | 1.00              | 0.17          | 0.83         |
-| S19 | 1.00                 | 1.00                | 0.83             | 0.83            | 1.00               | 1.00              | 0.00          | 0.50         |
-| S20 | 1.00                 | 0.67                | 1.00             | 1.00            | 1.00               | 1.00              | 1.00          | 1.00         |
+| ID  | Helium medium (L / T) | Helium default (L / T) | Helium low (L / T) | Hydrogen low (L / T) | 2.5 Pro (L / T) |
+| --- | --------------------- | ---------------------- | ------------------ | -------------------- | --------------- |
+| S0  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 1.00          | 1.00 / 1.00     |
+| S1  | 1.00 / 1.00           | 1.00 / 1.00            | 0.83 / 0.63        | 1.00 / 0.50          | 0.83 / 1.00     |
+| S2  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 1.00          | 1.00 / 1.00     |
+| S3  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 1.00          | 1.00 / 0.83     |
+| S4  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 1.00          | 1.00 / 1.00     |
+| S5  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 1.00          | 1.00 / 0.83     |
+| S6  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 0.83          | 1.00 / 1.00     |
+| S7  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 1.00          | 0.50 / 0.83     |
+| S8  | 0.67 / 0.83           | 0.67 / 0.83            | 0.33 / 1.00        | 0.67 / 1.00          | 0.50 / 0.83     |
+| S9  | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 0.83 / 1.00          | 0.33 / 0.67     |
+| S10 | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 1.00 / 0.83          | 1.00 / 1.00     |
+| S11 | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 0.83        | 0.50 / 0.67          | 0.33 / 1.00     |
+| S12 | 0.83 / 1.00           | 1.00 / 1.00            | 0.67 / 1.00        | 0.83 / 1.00          | 0.67 / 1.00     |
+| S13 | 0.83 / 1.00           | 1.00 / 1.00            | 1.00 / 1.00        | 0.50 / 1.00          | 0.50 / 1.00     |
+| S14 | 1.00 / 1.00           | 1.00 / 1.00            | 1.00 / 0.67        | 1.00 / 0.67          | 1.00 / 1.00     |
+| S15 | 1.00 / 0.83           | 1.00 / 1.00            | 0.83 / 1.00        | 0.83 / 0.83          | 0.00 / 1.00     |
+| S16 | 1.00 / 1.00           | 1.00 / 1.00            | 0.83 / 1.00        | 0.83 / 1.00          | 0.67 / 1.00     |
+| S17 | 0.33 / 1.00           | 1.00 / 1.00            | 0.00 / 1.00        | 0.67 / 1.00          | 0.00 / 0.67     |
+| S18 | 0.33 / 1.00           | 0.00 / 1.00            | 0.83 / 1.00        | 0.00 / 1.00          | 0.17 / 0.83     |
+| S19 | 1.00 / 1.00           | 1.00 / 1.00            | 0.83 / 0.83        | 1.00 / 1.00          | 0.00 / 0.50     |
+| S20 | 1.00 / 0.83           | 1.00 / 0.67            | 1.00 / 1.00        | 1.00 / 1.00          | 1.00 / 1.00     |
 
-**Decision:** upgrade production to `gemini-helium` at `thinking_level="medium"` (superseding the earlier `gemini-4-hydrogen` low-thinking selection). In 21×3 confirmation runs, `gemini-helium` outperformed every other tested family at both ends of the thinking range — **93.7% legal / 97.6% tone** at default (≈ high, 11.1 min for 63 runs, 3 retried 429s) and **86.5% legal / 95.1% tone** at `low` (8.8 min, 1 retried 429) — compared to `gemini-4-hydrogen` low (84.1% / 92.1%, 16.2 min, 7 retried 429s) and `gemini-2.5-pro` (64.3% / 90.4%). In live staging testing, default thinking felt noticeably slower because it defaults to high thinking (~3,245 reasoning tokens / 19.5 s in single-prompt probing) and triggers extra sequential RAG rounds (2.71 LLM calls/question vs 2.00 at `low`). Pinning `thinking_level="medium"` targets the latency/accuracy sweet spot between `low` and default (496 reasoning tokens / 4.3 s in single-prompt probing).
+**Decision:** upgrade production to `gemini-helium` at `thinking_level="medium"` (superseding the earlier `gemini-4-hydrogen` low-thinking selection). In 21×3 confirmation on clean commit `efbfedc`, `gemini-helium` (`medium`) scored **90.5% legal / 97.6% tone** in **8.4 min** (63 runs, **0** HTTP 429s, 2.10 LLM calls/question) — our fastest 21×3 run overall (1.92× faster than Hydrogen low and 1.32× faster than Helium default), tied for the highest tone score, +6.4 points legal above Hydrogen low (84.1%), +4.0 points above Helium low (86.5%), and +26.2 points above `gemini-2.5-pro` (64.3%). It avoids the live-chat latency of Helium default (`None` ≈ high: 11.1 min, 2.71 LLM calls/question, ~3.2k reasoning tokens on the single-prompt probe) while keeping almost all of its accuracy (90.5% vs 93.7%).
 
 ## Per-scenario legal correctness (21×1 smoke runs)
 
@@ -118,10 +119,10 @@ For reference, the earlier 2026-11-26 21×3 runs (`tfa-gemini-4-hydrogen-21x3--7
 
 ## Findings
 
-- **Helium beats Hydrogen across the board, but default thinking feels slow in live chat.** In 21×3 confirmation, `gemini-helium` (default) reached **93.7% legal / 97.6% tone** in **11.1 min** (3 retried 429s, 5.6 s back-off) and `gemini-helium` (low) reached **86.5% / 95.1%** in **8.8 min** (1 retried 429) — both faster and more accurate than low-thinking Hydrogen (84.1% / 92.1%, 16.2 min). However, eval wall-clock includes 126 judge calls; in live chat without a judge step, default thinking's extra sequential RAG calls (171 LLM calls across 63 scenarios = 2.71/question vs 2.00 on `low`) and deep thinking (~3.2k tokens) add noticeable wait time before the visible answer streams. Single-prompt probing puts `medium` at 496 reasoning tokens / 4.3 s (vs 278 / 2.7 s for `low` and 3,245 / 19.5 s for default).
+- **Helium `medium` is the clear sweet spot for production.** In 21×3 confirmation, `gemini-helium` (`medium`) hit **90.5% legal / 97.6% tone** in **8.4 min** with **0** 429s and 2.10 LLM calls/question (132 calls across 63 runs). That beats `low` by +4.0 pts legal / +2.5 pts tone at essentially identical speed (8.4 vs 8.8 min), beats `gemini-4-hydrogen` low by +6.4 pts legal / +5.5 pts tone while running 1.92× faster, and avoids the extra sequential RAG loops (2.71 calls/question) and ~3.2k reasoning tokens that made Helium default feel slow in live chat.
 - **Low thinking makes Hydrogen 2.3× faster for about 7 points of legal accuracy** in smoke runs (4.8 min vs 10.9 min; 83.3% vs 90.5%). Low-effort Hydrogen was still about 20 points above 2.5 Pro at 21×3 (84.1% vs 64.3%).
 - **Neon at low thinking** scored 88.1% legal / 97.6% tone in its smoke run (7.7 min), at 2× Hydrogen's token price ($3 / $15 vs $1.50 / $7.50 per 1M, Gemini API pricing).
-- **429s come from Vertex AI quota under high thinking / sustained load, not from parallel experiments.** Over 63 runs at concurrency 4, Helium default hit 3 (retried, 5.6 s back-off), Helium low hit 1 (retried, 1.6 s), and Hydrogen low hit 7.
+- **429s come from Vertex AI quota under high thinking / sustained load, not from parallel experiments.** Over 63 runs at concurrency 4, Helium `medium` hit **0**, Helium `low` hit 1 (retried, 1.6 s), Helium default hit 3 (retried, 5.6 s), and Hydrogen low hit 7.
 - **Both Hydrogen and Helium default to high thinking, but Helium generates tokens much faster.** Single-prompt probe (one Oregon notice question):
 
   | Thinking level    | Helium tokens | Helium time | Hydrogen tokens | Hydrogen time    |
