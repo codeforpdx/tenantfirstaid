@@ -7,9 +7,15 @@ environment to reach.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Mapping, Optional
+from typing import Any, ClassVar, Mapping, Optional
 
-from langchain_google_genai import HarmBlockThreshold, HarmCategory
+from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
+from langchain_google_genai import (
+    ChatGoogleGenerativeAI,
+    HarmBlockThreshold,
+    HarmCategory,
+)
 
 from .google_auth import load_env_file
 
@@ -43,6 +49,15 @@ def _strtobool(val: Optional[str]) -> bool:
     raise ValueError(f"Invalid truth value {val!r}")
 
 
+_SAFETY_SETTINGS_ALL_OFF: Mapping[HarmCategory, HarmBlockThreshold] = {
+    HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.OFF,
+    HarmCategory.HARM_CATEGORY_UNSPECIFIED: HarmBlockThreshold.OFF,
+}
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     """What every Gemini family needs in order to be called.
@@ -66,10 +81,10 @@ class ModelConfig:
     """Whether to stream model reasoning as ``ReasoningChunk``s (env ``SHOW_MODEL_THINKING``)."""
     safety_settings: dict
     """Gemini harm-category thresholds; all set to OFF so statutory discussion is not blocked."""
-    temperature: float
-    """Sampling temperature, fixed low for consistent legal citation output."""
-    top_p: float
-    """Nucleus-sampling top-p, fixed low alongside the temperature."""
+    temperature: Optional[float]
+    """Sampling temperature; ``None`` leaves it to the model's default."""
+    top_p: Optional[float]
+    """Nucleus-sampling top-p; ``None`` leaves it to the model's default."""
     max_tokens: int
     """Maximum output tokens per response."""
 
@@ -81,6 +96,15 @@ class ModelConfig:
         family reads the same view the dispatch did.
         """
         raise NotImplementedError
+
+    @classmethod
+    def matches(cls, model_name: str) -> bool:
+        """Return whether ``model_name`` belongs to this family."""
+        if cls.MODEL_NAME_PREFIX.endswith("-"):
+            return model_name.startswith(cls.MODEL_NAME_PREFIX)
+        return model_name == cls.MODEL_NAME_PREFIX or model_name.startswith(
+            f"{cls.MODEL_NAME_PREFIX}-"
+        )
 
     @classmethod
     def from_env(cls) -> "ModelConfig":
@@ -108,12 +132,38 @@ class ModelConfig:
             )
 
         for family in _FAMILIES:
-            if model_name.startswith(family.MODEL_NAME_PREFIX):
+            if family.matches(model_name):
                 return family._for_model_name(model_name, env)
         supported = ", ".join(f.MODEL_NAME_PREFIX for f in _FAMILIES)
         raise NotImplementedError(
             f"[MODEL_NAME] {model_name!r} is not a supported model family. "
             f"Supported: {supported}."
+        )
+
+    def thinking_settings(self) -> dict[str, Any]:
+        """Return this family's thinking arguments for ``ChatGoogleGenerativeAI``."""
+        raise NotImplementedError
+
+    def build_llm(
+        self,
+        *,
+        credentials: Credentials | service_account.Credentials,
+        project: str,
+        location: str,
+    ) -> ChatGoogleGenerativeAI:
+        """Build the chat client for this model, called as the given GCP identity."""
+        return ChatGoogleGenerativeAI(
+            model=self.model_name,
+            max_tokens=self.max_tokens,
+            credentials=credentials,
+            project=project,
+            location=location,
+            safety_settings=self.safety_settings,
+            temperature=self.temperature,
+            top_p=self.top_p,
+            seed=0,
+            include_thoughts=self.show_thinking,
+            **self.thinking_settings(),
         )
 
 
@@ -124,12 +174,12 @@ class Gemini25ModelConfig(ModelConfig):
     Every value apart from ``MODEL_NAME`` is fixed in code, so the tuning is
     reproducible across deployments.
 
-    :attr:`thinking_budget` is here rather than on the base because 3.x expresses
-    thinking as a discrete ``thinking_level``, so the field itself does not
-    survive the transition.
+    :attr:`thinking_budget` is here rather than on the base because 3.x and 4.x
+    express thinking as a discrete ``thinking_level``, so the field itself does
+    not survive the transition.
     """
 
-    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-2.5"
+    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-2.5-"
     """Matches ``gemini-2.5-pro``, ``gemini-2.5-flash`` and the rest of the family."""
 
     THINKING_BUDGET_DYNAMIC: ClassVar[int] = -1
@@ -149,13 +199,7 @@ class Gemini25ModelConfig(ModelConfig):
         return cls(
             model_name=model_name,
             show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
-            safety_settings={
-                HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.OFF,
-                HarmCategory.HARM_CATEGORY_UNSPECIFIED: HarmBlockThreshold.OFF,
-            },
+            safety_settings=dict(_SAFETY_SETTINGS_ALL_OFF),
             # Low temperature for consistent legal citation output.
             # Gemini 2.5 default is 0.7; Gemini 3+ defaults to 1.0.
             # https://reference.langchain.com/python/integrations/langchain_google_genai/ChatGoogleGenerativeAI/#langchain_google_genai.ChatGoogleGenerativeAI.temperature
@@ -165,8 +209,51 @@ class Gemini25ModelConfig(ModelConfig):
             thinking_budget=cls.THINKING_BUDGET_DYNAMIC,
         )
 
+    def thinking_settings(self) -> dict[str, Any]:
+        return {"thinking_budget": self.thinking_budget}
 
-_FAMILIES: tuple[type[ModelConfig], ...] = (Gemini25ModelConfig,)
+
+@dataclass(frozen=True)
+class GeminiHeliumModelConfig(ModelConfig):
+    """The Gemini Helium family, i.e. ``gemini-helium``.
+
+    Temperature (~1.0 default) and top-p are left to the model's defaults.
+    Thinking depth is a discrete :attr:`thinking_level` (replacing 2.5's
+    ``thinking_budget``). See ``backend/evaluate/model-comparison-2026-12-10.md``
+    for the evaluation behind these settings.
+    """
+
+    MODEL_NAME_PREFIX: ClassVar[str] = "gemini-helium"
+    """Matches ``gemini-helium`` and any hyphenated variants (e.g. ``gemini-helium-001``)."""
+
+    thinking_level: str
+    """Fixed at ``medium`` to balance interactive chat latency and legal accuracy."""
+
+    @classmethod
+    def _for_model_name(
+        cls, model_name: str, env: Mapping[str, str]
+    ) -> "GeminiHeliumModelConfig":
+        # TODO: Once langchain-google-genai adds Helium (not as of 2026-12-25), use its
+        # defaults for temperature, top_p, max_tokens; keep safety_settings and
+        # thinking_level="medium".
+        return cls(
+            thinking_level="medium",
+            model_name=model_name,
+            show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
+            safety_settings=dict(_SAFETY_SETTINGS_ALL_OFF),
+            temperature=None,
+            top_p=None,
+            max_tokens=65535,
+        )
+
+    def thinking_settings(self) -> dict[str, Any]:
+        return {"thinking_level": self.thinking_level}
+
+
+_FAMILIES: tuple[type[ModelConfig], ...] = (
+    Gemini25ModelConfig,
+    GeminiHeliumModelConfig,
+)
 """Every family this code implements, in the order ``from_env`` tries them.
 
 Explicit rather than ``ModelConfig.__subclasses__()``, so support is stated rather

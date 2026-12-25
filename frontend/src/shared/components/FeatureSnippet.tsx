@@ -13,7 +13,7 @@ export default function FeatureSnippet() {
         </ul>
       </div>
       <div className="w-full">
-        <p>Powered by Google's Gemini 2.5 Pro</p>
+        <p>Powered by Google's Gemini Helium</p>
         <p>Laws referenced by Tenant First Aid:</p>
         <ul className="list-disc pl-4">
           {Object.entries(REFERENCED_LAW_LIST).map(([key, reference]) => (

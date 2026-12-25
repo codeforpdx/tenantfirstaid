@@ -5,9 +5,14 @@ import re
 from unittest.mock import patch
 
 import pytest
+from google.oauth2.credentials import Credentials
 
 from tenantfirstaid.config import _AppConfig
-from tenantfirstaid.google_models import Gemini25ModelConfig, ModelConfig
+from tenantfirstaid.google_models import (
+    Gemini25ModelConfig,
+    GeminiHeliumModelConfig,
+    ModelConfig,
+)
 
 
 class TestAppConfig:
@@ -35,7 +40,7 @@ class TestAppConfig:
     @patch.dict("os.environ", REQUIRED_ENV, clear=False)
     def test_init_with_all_vars(self, no_env_file, silence_missing_env_warning):
         singleton = _AppConfig()
-        assert singleton.MODEL_NAME == "gemini-2.5-pro"
+        assert singleton.MODEL.model_name == "gemini-2.5-pro"
         assert singleton.GOOGLE_CLOUD_PROJECT == "test-project"
         assert singleton.VERTEX_AI_DATASTORES["laws"] == "test-datastore"
 
@@ -105,20 +110,52 @@ class TestAppConfig:
                 _AppConfig()
 
 
-def test_model_config_values():
-    """Pin model config values that affect legal advice quality.
+@pytest.mark.parametrize(
+    ("model_name", "temperature", "top_p", "thinking"),
+    [
+        ("gemini-2.5-pro", 0.1, 0.1, {"thinking_budget": -1}),
+        ("gemini-helium", None, None, {"thinking_level": "medium"}),
+    ],
+)
+def test_llm_is_built_with_pinned_values(
+    model_name, temperature, top_p, thinking, caplog
+):
+    """Pin the LLM arguments that affect legal advice quality.
 
-    Low temperature and top_p produce consistent, citation-heavy responses
-    rather than creative ones. Changing these accidentally could degrade the
-    quality of legal guidance, so this test should break loudly.
+    Changing these accidentally could degrade the quality of legal guidance,
+    so this test should break loudly. Built from a fixed env, not the local .env.
     """
-    from tenantfirstaid.config import SINGLETON
+    caplog.set_level(logging.CRITICAL, logger="tenantfirstaid.google_auth")
+    env = {**TestAppConfig.REQUIRED_ENV, "MODEL_NAME": model_name}
+    with (
+        patch("tenantfirstaid.google_auth.Path.exists", return_value=False),
+        patch.dict("os.environ", env, clear=True),
+    ):
+        config = _AppConfig()
 
-    assert SINGLETON.MODEL_TEMPERATURE == 0.1
-    assert SINGLETON.TOP_P == 0.1
-    assert SINGLETON.MAX_TOKENS == 65535
-    assert isinstance(SINGLETON.SAFETY_SETTINGS, dict)
-    assert len(SINGLETON.SAFETY_SETTINGS) == 5
+    credentials = Credentials(token="test-token")
+    with patch("tenantfirstaid.google_models.ChatGoogleGenerativeAI") as mock_llm:
+        llm = config.MODEL.build_llm(
+            credentials=credentials, project="test-project", location="us-central1"
+        )
+
+    assert llm is mock_llm.return_value
+    kwargs = dict(mock_llm.call_args.kwargs)
+    safety_settings = kwargs.pop("safety_settings")
+    assert len(safety_settings) == 5
+    # Compared whole, so one family's thinking argument cannot reach another's.
+    assert kwargs == {
+        "model": model_name,
+        "max_tokens": 65535,
+        "credentials": credentials,
+        "project": "test-project",
+        "location": "us-central1",
+        "temperature": temperature,
+        "top_p": top_p,
+        "seed": 0,
+        "include_thoughts": False,
+        **thinking,
+    }
 
 
 class TestModelFamilyDispatch:
@@ -138,12 +175,34 @@ class TestModelFamilyDispatch:
         assert config.model_name == model_name
         assert config.thinking_budget == Gemini25ModelConfig.THINKING_BUDGET_DYNAMIC
 
+    @pytest.mark.parametrize("model_name", ["gemini-helium", "gemini-helium-001"])
+    def test_gemini_helium_names_resolve_to_the_helium_family(self, model_name):
+        with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):
+            config = ModelConfig.from_env()
+        assert isinstance(config, GeminiHeliumModelConfig)
+        assert config.model_name == model_name
+        # Sampling is left to the model defaults; thinking is pinned to medium.
+        assert config.temperature is None
+        assert config.top_p is None
+        assert config.thinking_level == "medium"
+        assert not hasattr(config, "thinking_budget")
+
     @pytest.mark.parametrize(
-        "model_name", ["gemini-3-pro", "gemini-2.0-flash", "gpt-4", "gemini"]
+        "model_name",
+        [
+            "gemini-3-pro",
+            "gemini-2.0-flash",
+            "gemini-4-hydrogen",
+            "gemini-helium2",
+            "gpt-4",
+            "gemini",
+        ],
     )
     def test_unimplemented_family_raises(self, model_name):
-        # Refused rather than silently given 2.5-shaped settings: a 3.x model
-        # expects a discrete thinking level, so thinking_budget would not apply.
+        # Refused rather than silently given another family's settings: 3.x and
+        # 4.x models have different tuning knobs/defaults, so 2.5's
+        # thinking_budget does not apply, and unsupported models should not
+        # silently reuse Helium's settings either.
         with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):
             with pytest.raises(
                 NotImplementedError, match="not a supported model family"
