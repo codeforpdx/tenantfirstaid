@@ -1994,7 +1994,6 @@ def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(
     assert first["is_root"] is True
     assert first["project_ids"] == [str(project_id)]
     assert datetime.fromisoformat(first["min_start_time"]) == start - timedelta(hours=1)
-    # Without an upper bound past "now", a fast local clock hides the newest runs.
     assert datetime.fromisoformat(first["max_start_time"]) > datetime.now(timezone.utc)
     assert set(first["selects"]) == {"ID", "INPUTS", "OUTPUTS", "FEEDBACK_STATS"}
     assert second == {**first, "cursor": "next"}

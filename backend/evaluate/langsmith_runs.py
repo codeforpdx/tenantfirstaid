@@ -11,8 +11,7 @@ from langsmith.types import Run, RunQueryV2Params, RunSelectField
 # Markdown export limit and fallback for projects without a creation timestamp.
 RETENTION_DAYS: Final = 14
 
-# Run times come from the evaluating machine's clock and project times from the
-# server's, so a slow or fast local clock can put runs outside the query window.
+# Widens the query window, since local and LangSmith server clocks can disagree.
 _CLOCK_SKEW_MARGIN: Final = timedelta(hours=1)
 
 _UUID_RE: Final = re.compile(
@@ -44,7 +43,6 @@ async def query_runs(
     params: RunQueryV2Params = {
         "project_ids": [str(project.id)],
         "min_start_time": min_start_time,
-        # The API stops at its own "now" when this is omitted.
         "max_start_time": datetime.now(timezone.utc) + _CLOCK_SKEW_MARGIN,
         "selects": ["ID", *fields],
     }
