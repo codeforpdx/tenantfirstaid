@@ -233,6 +233,9 @@ class GeminiHeliumModelConfig(ModelConfig):
     def _for_model_name(
         cls, model_name: str, env: Mapping[str, str]
     ) -> "GeminiHeliumModelConfig":
+        # TODO: Once langchain-google-genai adds Helium (not as of 2026-12-25), use its
+        # defaults for temperature, top_p, max_tokens; keep safety_settings and
+        # thinking_level="medium".
         return cls(
             thinking_level="medium",
             model_name=model_name,
