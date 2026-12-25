@@ -141,7 +141,8 @@ def test_llm_is_built_with_pinned_values(
 
     assert llm is mock_llm.return_value
     kwargs = dict(mock_llm.call_args.kwargs)
-    assert len(kwargs.pop("safety_settings")) == 5
+    safety_settings = kwargs.pop("safety_settings")
+    assert len(safety_settings) == 5
     # Compared whole, so one family's thinking argument cannot reach another's.
     assert kwargs == {
         "model": model_name,

@@ -7,8 +7,10 @@ environment to reach.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Mapping, Optional
+from typing import Any, ClassVar, Mapping, Optional
 
+from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
 from langchain_google_genai import (
     ChatGoogleGenerativeAI,
     HarmBlockThreshold,
@@ -16,10 +18,6 @@ from langchain_google_genai import (
 )
 
 from .google_auth import load_env_file
-
-if TYPE_CHECKING:
-    from google.oauth2 import service_account
-    from google.oauth2.credentials import Credentials
 
 
 def _strtobool(val: Optional[str]) -> bool:
@@ -149,7 +147,7 @@ class ModelConfig:
     def build_llm(
         self,
         *,
-        credentials: "Credentials | service_account.Credentials",
+        credentials: Credentials | service_account.Credentials,
         project: str,
         location: str,
     ) -> ChatGoogleGenerativeAI:
