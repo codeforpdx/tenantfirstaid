@@ -5,6 +5,7 @@ import re
 from unittest.mock import patch
 
 import pytest
+from google.oauth2.credentials import Credentials
 
 from tenantfirstaid.config import _AppConfig
 from tenantfirstaid.google_models import (
@@ -39,7 +40,7 @@ class TestAppConfig:
     @patch.dict("os.environ", REQUIRED_ENV, clear=False)
     def test_init_with_all_vars(self, no_env_file, silence_missing_env_warning):
         singleton = _AppConfig()
-        assert singleton.MODEL_NAME == "gemini-2.5-pro"
+        assert singleton.MODEL.model_name == "gemini-2.5-pro"
         assert singleton.GOOGLE_CLOUD_PROJECT == "test-project"
         assert singleton.VERTEX_AI_DATASTORES["laws"] == "test-datastore"
 
@@ -110,16 +111,16 @@ class TestAppConfig:
 
 
 @pytest.mark.parametrize(
-    ("model_name", "temperature", "top_p", "thinking_budget", "thinking_level"),
+    ("model_name", "temperature", "top_p", "thinking"),
     [
-        ("gemini-2.5-pro", 0.1, 0.1, Gemini25ModelConfig.THINKING_BUDGET_DYNAMIC, None),
-        ("gemini-helium", None, None, None, "medium"),
+        ("gemini-2.5-pro", 0.1, 0.1, {"thinking_budget": -1}),
+        ("gemini-helium", None, None, {"thinking_level": "medium"}),
     ],
 )
-def test_model_config_values(
-    model_name, temperature, top_p, thinking_budget, thinking_level, caplog
+def test_llm_is_built_with_pinned_values(
+    model_name, temperature, top_p, thinking, caplog
 ):
-    """Pin model config values that affect legal advice quality.
+    """Pin the LLM arguments that affect legal advice quality.
 
     Changing these accidentally could degrade the quality of legal guidance,
     so this test should break loudly. Built from a fixed env, not the local .env.
@@ -132,13 +133,28 @@ def test_model_config_values(
     ):
         config = _AppConfig()
 
-    assert config.MODEL_TEMPERATURE == temperature
-    assert config.TOP_P == top_p
-    assert config.THINKING_BUDGET == thinking_budget
-    assert config.THINKING_LEVEL == thinking_level
-    assert config.MAX_TOKENS == 65535
-    assert isinstance(config.SAFETY_SETTINGS, dict)
-    assert len(config.SAFETY_SETTINGS) == 5
+    credentials = Credentials(token="test-token")
+    with patch("tenantfirstaid.google_models.ChatGoogleGenerativeAI") as mock_llm:
+        llm = config.MODEL.build_llm(
+            credentials=credentials, project="test-project", location="us-central1"
+        )
+
+    assert llm is mock_llm.return_value
+    kwargs = dict(mock_llm.call_args.kwargs)
+    assert len(kwargs.pop("safety_settings")) == 5
+    # Compared whole, so one family's thinking argument cannot reach another's.
+    assert kwargs == {
+        "model": model_name,
+        "max_tokens": 65535,
+        "credentials": credentials,
+        "project": "test-project",
+        "location": "us-central1",
+        "temperature": temperature,
+        "top_p": top_p,
+        "seed": 0,
+        "include_thoughts": False,
+        **thinking,
+    }
 
 
 class TestModelFamilyDispatch:

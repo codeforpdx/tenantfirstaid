@@ -9,15 +9,11 @@ in :mod:`~tenantfirstaid.google_auth`, :mod:`~tenantfirstaid.datastores`,
 respectively. Only something that needs the whole application belongs here.
 """
 
-from typing import TYPE_CHECKING, Final, Optional
+from typing import TYPE_CHECKING, Final
 
 from .datastores import DATASTORE_PREFIX, CorpusConfig, DatastoreKey
 from .google_auth import GcpEnvironment
-from .google_models import (
-    Gemini25ModelConfig,
-    GeminiHeliumModelConfig,
-    ModelConfig,
-)
+from .google_models import ModelConfig
 
 if TYPE_CHECKING:
     from google.oauth2 import service_account
@@ -39,22 +35,15 @@ class _AppConfig:
     # API reference without creating class-level values (which __slots__ forbids).
     __slots__ = (
         "_gcp",
-        "MODEL_NAME",
+        "MODEL",
         "VERTEX_AI_DATASTORES",
         "GOOGLE_CLOUD_PROJECT",
         "GOOGLE_CLOUD_LOCATION",
         "GOOGLE_APPLICATION_CREDENTIALS",
-        "SHOW_MODEL_THINKING",
-        "SAFETY_SETTINGS",
-        "MODEL_TEMPERATURE",
-        "TOP_P",
-        "MAX_TOKENS",
-        "THINKING_BUDGET",
-        "THINKING_LEVEL",
     )
 
-    MODEL_NAME: str
-    """Gemini model identifier (env ``MODEL_NAME``, required)."""
+    MODEL: ModelConfig
+    """The model family ``MODEL_NAME`` selects, with its settings; builds the LLM client."""
     VERTEX_AI_DATASTORES: dict[str, str]
     """Datastore name -> id, parsed from every ``VERTEX_AI_DATASTORE_*`` var; ``laws`` is required."""
     GOOGLE_CLOUD_PROJECT: str
@@ -63,34 +52,19 @@ class _AppConfig:
     """Vertex AI compute region for the LLM (env ``GOOGLE_CLOUD_LOCATION``, required)."""
     GOOGLE_APPLICATION_CREDENTIALS: str
     """GCP credentials: a file path or inline JSON (env ``GOOGLE_APPLICATION_CREDENTIALS``, required)."""
-    SHOW_MODEL_THINKING: bool
-    """Whether to stream model reasoning as ``ReasoningChunk``s (env ``SHOW_MODEL_THINKING``, default false)."""
-    SAFETY_SETTINGS: dict
-    """Gemini harm-category thresholds; all set to OFF so statutory discussion is not blocked."""
-    MODEL_TEMPERATURE: Optional[float]
-    """Sampling temperature: 0.1 on Gemini 2.5; ``None`` (model default, ~1.0) on Gemini Helium."""
-    TOP_P: Optional[float]
-    """Nucleus-sampling top-p: 0.1 on Gemini 2.5; ``None`` (model default) on Gemini Helium."""
-    MAX_TOKENS: int
-    """Maximum output tokens per response."""
-    THINKING_BUDGET: Optional[int]
-    """Gemini 2.5 thinking-token budget (``-1`` is dynamic); ``None`` on Gemini Helium."""
-    THINKING_LEVEL: Optional[str]
-    """Gemini Helium thinking level (fixed at ``medium``); ``None`` on 2.5."""
 
     def __init__(self) -> None:
         """Compose the corpus and model configurations into the application's settings.
 
-        Flattens both onto this object so callers need not know which half a
-        setting came from, and adds the one requirement neither half states on
-        its own: :attr:`~tenantfirstaid.datastores.DatastoreKey.LAWS` must be
-        configured, since the application cannot answer a question without
-        primary law.
+        Flattens the corpus half onto this object, keeps the model half whole as
+        :attr:`MODEL`, and adds the one requirement neither half states on its own:
+        :attr:`~tenantfirstaid.datastores.DatastoreKey.LAWS` must be configured,
+        since the application cannot answer a question without primary law.
 
         Raises:
             ValueError: If any required environment variable is missing, empty, or invalid.
             NotImplementedError: If ``MODEL_NAME`` names a Gemini family this
-                application cannot flatten.
+                application does not implement.
         """
         # Read once and passed in, so the identity this object exposes is the one
         # the corpus was resolved against. GcpEnvironment loads .env as a side effect.
@@ -99,13 +73,10 @@ class _AppConfig:
         """Kept so :meth:`load_credentials` reuses the identity already read here,
         rather than a caller reading a fresh one -- see that method."""
         _corpus = CorpusConfig.from_env(_gcp)
-        # No identity argument: the model settings involve no project.
-        _model = ModelConfig.from_env()
+        # No identity argument: the model settings involve no project. Kept whole
+        # rather than flattened, because its fields differ between model families.
+        self.MODEL: Final[ModelConfig] = ModelConfig.from_env()
 
-        # Flattened rather than exposed as `.corpus` and `.model`: every caller of
-        # this object wants both halves, so nesting would expose a structure they
-        # have no decision to make about.
-        #
         # Note: assign explicitly since typecheckers do not understand slotted
         #       attributes that are assigned by __setattr__()
         self.GOOGLE_CLOUD_PROJECT: Final[str] = _gcp.project
@@ -120,22 +91,6 @@ class _AppConfig:
             raise ValueError(
                 f"[{DATASTORE_PREFIX}LAWS] environment variable is not set."
             )
-
-        self.MODEL_NAME: Final[str] = _model.model_name
-        self.SHOW_MODEL_THINKING: Final[bool] = _model.show_thinking
-        self.SAFETY_SETTINGS: Final[dict] = _model.safety_settings
-        self.MODEL_TEMPERATURE: Final[Optional[float]] = _model.temperature
-        self.TOP_P: Final[Optional[float]] = _model.top_p
-        self.MAX_TOKENS: Final[int] = _model.max_tokens
-        # Only 2.5 has a thinking budget; Helium uses a thinking level instead.
-        self.THINKING_BUDGET: Final[Optional[int]] = (
-            _model.thinking_budget if isinstance(_model, Gemini25ModelConfig) else None
-        )
-        self.THINKING_LEVEL: Final[Optional[str]] = (
-            _model.thinking_level
-            if isinstance(_model, GeminiHeliumModelConfig)
-            else None
-        )
 
     def load_credentials(self) -> "Credentials | service_account.Credentials":
         """Load the credentials this configuration's identity names.

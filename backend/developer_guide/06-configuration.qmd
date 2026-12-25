@@ -15,11 +15,12 @@ module-level singleton (`SINGLETON`). If `.env` is absent, `load_env_file()` log
 a warning and falls back to the ambient environment — the normal case in
 deployment, where secrets come from systemd rather than a file.
 
-`SINGLETON` is a flattened view over three readers, each addressable on its own
-without building the whole singleton: `GcpEnvironment.from_env()` in
-`google_auth.py` (project, location, credentials), `CorpusConfig.from_env()` in
-`datastores.py` (which datastores are configured), and `ModelConfig.from_env()`
-in `google_models.py` (which Gemini family, and its settings).
+`SINGLETON` composes three readers, each addressable on its own without building
+the whole singleton: `GcpEnvironment.from_env()` in `google_auth.py` (project,
+location, credentials), `CorpusConfig.from_env()` in `datastores.py` (which
+datastores are configured), and `ModelConfig.from_env()` in `google_models.py`
+(which Gemini family, and its settings). The model half stays whole, as
+`SINGLETON.MODEL`, because its fields differ between families.
 
 ### Required variables
 

@@ -7,11 +7,19 @@ environment to reach.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Mapping, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Mapping, Optional
 
-from langchain_google_genai import HarmBlockThreshold, HarmCategory
+from langchain_google_genai import (
+    ChatGoogleGenerativeAI,
+    HarmBlockThreshold,
+    HarmCategory,
+)
 
 from .google_auth import load_env_file
+
+if TYPE_CHECKING:
+    from google.oauth2 import service_account
+    from google.oauth2.credentials import Credentials
 
 
 def _strtobool(val: Optional[str]) -> bool:
@@ -134,6 +142,32 @@ class ModelConfig:
             f"Supported: {supported}."
         )
 
+    def thinking_settings(self) -> dict[str, Any]:
+        """Return this family's thinking arguments for ``ChatGoogleGenerativeAI``."""
+        raise NotImplementedError
+
+    def build_llm(
+        self,
+        *,
+        credentials: "Credentials | service_account.Credentials",
+        project: str,
+        location: str,
+    ) -> ChatGoogleGenerativeAI:
+        """Build the chat client for this model, called as the given GCP identity."""
+        return ChatGoogleGenerativeAI(
+            model=self.model_name,
+            max_tokens=self.max_tokens,
+            credentials=credentials,
+            project=project,
+            location=location,
+            safety_settings=self.safety_settings,
+            temperature=self.temperature,
+            top_p=self.top_p,
+            seed=0,
+            include_thoughts=self.show_thinking,
+            **self.thinking_settings(),
+        )
+
 
 @dataclass(frozen=True)
 class Gemini25ModelConfig(ModelConfig):
@@ -177,17 +211,18 @@ class Gemini25ModelConfig(ModelConfig):
             thinking_budget=cls.THINKING_BUDGET_DYNAMIC,
         )
 
+    def thinking_settings(self) -> dict[str, Any]:
+        return {"thinking_budget": self.thinking_budget}
+
 
 @dataclass(frozen=True)
 class GeminiHeliumModelConfig(ModelConfig):
     """The Gemini Helium family, i.e. ``gemini-helium``.
 
     Temperature (~1.0 default) and top-p are left to the model's defaults.
-    Thinking depth is fixed at :attr:`thinking_level` ``"medium"`` (replacing
-    2.5's ``thinking_budget``): in 21x3 evals it scored 90.5% legal / 97.6%
-    tone in 8.4 min with 0 HTTP 429s (vs 86.5% / 95.1% in 8.8 min at ``"low"``
-    and 93.7% / 97.6% in 11.1 min at default high, which adds noticeable
-    live-chat wait time from ~3.2k reasoning tokens and extra RAG rounds).
+    Thinking depth is a discrete :attr:`thinking_level` (replacing 2.5's
+    ``thinking_budget``). See ``backend/evaluate/model-comparison-2026-12-10.md``
+    for the evaluation behind these settings.
     """
 
     MODEL_NAME_PREFIX: ClassVar[str] = "gemini-helium"
@@ -209,6 +244,9 @@ class GeminiHeliumModelConfig(ModelConfig):
             top_p=None,
             max_tokens=65535,
         )
+
+    def thinking_settings(self) -> dict[str, Any]:
+        return {"thinking_level": self.thinking_level}
 
 
 _FAMILIES: tuple[type[ModelConfig], ...] = (

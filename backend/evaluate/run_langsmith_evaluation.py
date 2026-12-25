@@ -160,6 +160,8 @@ def run_evaluation(
         # performance_evaluator,
     ]  # noqa
 
+    thinking = SINGLETON.MODEL.thinking_settings()
+
     # Run evaluation with all evaluators.
     results = evaluate(
         agent_wrapper,
@@ -170,11 +172,11 @@ def run_evaluation(
         # max_concurrency=5,  # Run 5 evaluations in parallel.
         num_repetitions=num_repetitions,
         metadata={
-            "LLM model name": SINGLETON.MODEL_NAME,
-            "LLM model temperature": SINGLETON.MODEL_TEMPERATURE,
-            "LLM model top_p": SINGLETON.TOP_P,
-            "LLM thinking level": SINGLETON.THINKING_LEVEL,
-            "LLM thinking budget": SINGLETON.THINKING_BUDGET,
+            "LLM model name": SINGLETON.MODEL.model_name,
+            "LLM model temperature": SINGLETON.MODEL.temperature,
+            "LLM model top_p": SINGLETON.MODEL.top_p,
+            "LLM thinking level": thinking.get("thinking_level"),
+            "LLM thinking budget": thinking.get("thinking_budget"),
             "RAG Data Stores": SINGLETON.VERTEX_AI_DATASTORES,
         },
         max_concurrency=max_concurrency,

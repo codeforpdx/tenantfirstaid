@@ -33,7 +33,6 @@ from langchain_core.messages import (
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 from langchain_google_community import VertexAISearchRetriever
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel
@@ -169,17 +168,10 @@ def create_and_query_agent():
 
     print("-" * 20)
 
-    llm = ChatGoogleGenerativeAI(
-        model=SINGLETON.MODEL_NAME,
-        temperature=SINGLETON.MODEL_TEMPERATURE,
-        seed=0,
-        max_tokens=SINGLETON.MAX_TOKENS,
+    llm = SINGLETON.MODEL.build_llm(
+        credentials=SINGLETON.load_credentials(),
         project=SINGLETON.GOOGLE_CLOUD_PROJECT,
         location=SINGLETON.GOOGLE_CLOUD_LOCATION,
-        safety_settings=SINGLETON.SAFETY_SETTINGS,
-        thinking_budget=SINGLETON.THINKING_BUDGET,
-        thinking_level=SINGLETON.THINKING_LEVEL,
-        include_thoughts=SINGLETON.SHOW_MODEL_THINKING,
     )
 
     tools: List[BaseTool] = [simple_agent_tool, user_defined_enum_agent_tool, rag_tool]
