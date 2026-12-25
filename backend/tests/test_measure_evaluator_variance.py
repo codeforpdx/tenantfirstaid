@@ -29,7 +29,7 @@ def _silence_stdout():
         yield
 
 
-def test_fetch_runs_resolves_experiment_and_skips_unlinked_runs():
+def test_fetch_runs_resolves_experiment_and_skips_unlinked_runs() -> None:
     client = MagicMock()
     start = datetime.now(timezone.utc) - timedelta(days=45)
     client.read_project.return_value = MagicMock(
@@ -46,7 +46,7 @@ def test_fetch_runs_resolves_experiment_and_skips_unlinked_runs():
     client.read_project.assert_called_once_with(project_name="my-experiment")
     params = client.runs.query.call_args.kwargs
     assert params["project_ids"] == ["project-id"]
-    assert params["min_start_time"] == start
+    assert params["min_start_time"] == start - timedelta(hours=1)
     assert params["is_root"] is True
     assert set(params["selects"]) == {"ID", "REFERENCE_EXAMPLE_ID", "INPUTS", "OUTPUTS"}
     client.read_example.assert_called_once_with("example-id")

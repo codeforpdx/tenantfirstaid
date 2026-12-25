@@ -4,16 +4,17 @@ import enum
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from langsmith import Client
 from langsmith.schemas import TracerSessionResult
 from langsmith.types import Run
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from evaluate.langsmith_dataset import (
     RETENTION_DAYS,
@@ -1944,22 +1945,24 @@ def test_local_or_remote_classification(value):
 # ── _experiment_scores ─────────────────────────────────────────────────────────
 
 
-def _query_result(runs):
+def _query_result(runs: list[Any]) -> MagicMock:
     """Return an async iterable like the SDK paginator."""
     result = MagicMock()
     result.__aiter__.return_value = runs
     return result
 
 
-def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(capsys):
+def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     project_id = uuid4()
     start = datetime.now(timezone.utc) - timedelta(days=60)
     project = TracerSessionResult(
         id=project_id, tenant_id=uuid4(), reference_dataset_id=None, start_time=start
     )
-    requests = []
+    requests: list[dict[str, Any]] = []
 
-    async def send(request, **kwargs):
+    async def send(request: httpx2.Request, **kwargs: Any) -> httpx2.Response:
         assert request.url.path == "/api/v2/runs/query"
         payload = json.loads(request.content)
         requests.append(payload)
@@ -1990,7 +1993,9 @@ def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(capsys):
     first, second = requests
     assert first["is_root"] is True
     assert first["project_ids"] == [str(project_id)]
-    assert datetime.fromisoformat(first["min_start_time"]) == start
+    assert datetime.fromisoformat(first["min_start_time"]) == start - timedelta(hours=1)
+    # Without an upper bound past "now", a fast local clock hides the newest runs.
+    assert datetime.fromisoformat(first["max_start_time"]) > datetime.now(timezone.utc)
     assert set(first["selects"]) == {"ID", "INPUTS", "OUTPUTS", "FEEDBACK_STATS"}
     assert second == {**first, "cursor": "next"}
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -1998,7 +2003,7 @@ def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(capsys):
     assert rows[1]["feedback"] == {"tone": {"avg": 0.5}}
 
 
-def test_missing_project_timestamp_uses_retention_window():
+def test_missing_project_timestamp_uses_retention_window() -> None:
     client = MagicMock()
     client.read_project.return_value = TracerSessionResult(
         id=uuid4(), tenant_id=uuid4(), reference_dataset_id=None
@@ -2012,7 +2017,9 @@ def test_missing_project_timestamp_uses_retention_window():
     assert before <= since <= datetime.now(timezone.utc) - window
 
 
-def test_experiment_results_distinguishes_empty_and_missing_feedback(capsys):
+def test_experiment_results_distinguishes_empty_and_missing_feedback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     client = MagicMock()
     client.runs.query.return_value = _query_result(
         [Run(id="one", feedback_stats={}), Run(id="two")]
@@ -2475,7 +2482,7 @@ def test_cmd_run_show_multiple_uuids(capsys):
     """Prints one JSON object per UUID when multiple are given."""
     id_a, id_b = uuid4(), uuid4()
 
-    def _mock_retrieve(run_id, **kwargs):
+    def _mock_retrieve(run_id: str, **kwargs: Any) -> MagicMock:
         r = MagicMock()
         r.id = run_id
         r.name = f"run-{run_id}"
@@ -2505,7 +2512,9 @@ def test_cmd_run_show_multiple_uuids(capsys):
 # ── cmd_run_trace ──────────────────────────────────────────────────────────────
 
 
-def _make_trace_run(name="root", run_type="chain", status="success"):
+def _make_trace_run(
+    name: str = "root", run_type: str = "chain", status: str = "success"
+) -> MagicMock:
     """Build a minimal mock run for cmd_run_trace tests."""
     r = MagicMock()
     r.name = name
@@ -2519,7 +2528,7 @@ def _make_trace_run(name="root", run_type="chain", status="success"):
     return r
 
 
-def _trace_client(run, *items):
+def _trace_client(run: MagicMock, *items: MagicMock) -> MagicMock:
     client = MagicMock()
     client.read_project.return_value = _make_project("test")
     client.runs.retrieve = AsyncMock(return_value=run)

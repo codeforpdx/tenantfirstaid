@@ -29,6 +29,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
 from langsmith import Client
+from langsmith.schemas import Example, TracerSessionResult
+from langsmith.types import Run
 
 from evaluate import tracing
 from evaluate.eval_history import write_variance_entry
@@ -54,17 +56,17 @@ _ALL_EVALUATORS = {
 def _fetch_runs_and_examples(
     client: Client,
     experiment_name: str,
-) -> List[Tuple[Any, Any]]:
+) -> List[Tuple[Run, Example]]:
     """Return (run, example) pairs for all root runs in an experiment.
 
     This synchronous CLI helper starts its own event loop for the run query.
     """
-    project = read_project(client, experiment_name)
-    runs = asyncio.run(
+    project: TracerSessionResult = read_project(client, experiment_name)
+    runs: List[Run] = asyncio.run(
         query_runs(client, project, "REFERENCE_EXAMPLE_ID", "INPUTS", "OUTPUTS")
     )
 
-    pairs = []
+    pairs: List[Tuple[Run, Example]] = []
     for run in runs:
         if run.reference_example_id is None:
             continue

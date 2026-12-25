@@ -39,7 +39,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, TypeVar
+from typing import Any, Literal, NamedTuple, TypeVar, cast
 
 import jsonschema
 from langchain_core.prompts import (
@@ -50,7 +50,8 @@ from langchain_core.prompts import (
 from langchain_core.runnables import RunnableSequence
 from langsmith import Client
 from langsmith import utils as langsmith_utils
-from langsmith.types import Run, RunSelectField
+from langsmith.schemas import TracerSessionResult
+from langsmith.types import Run, RunSelectField, TraceListRunsResponse
 
 from evaluate import tracing
 from evaluate.eval_history import (
@@ -1086,8 +1087,8 @@ def cmd_experiment_markdown(args: argparse.Namespace) -> None:
     start_time = datetime.now(timezone.utc) - timedelta(days=days)
 
     client = make_client()
-    p = read_project(client, args.experiment)
-    runs = sorted(
+    p: TracerSessionResult = read_project(client, args.experiment)
+    runs: list[Run] = sorted(
         asyncio.run(
             query_runs(client, p, "START_TIME", "INPUTS", min_start_time=start_time)
         ),
@@ -1179,7 +1180,7 @@ def _experiment_scores(
     we count runs and aggregate scores from the root runs and their feedback.
     """
 
-    run_ids = [r.id for r in runs if r.id]
+    run_ids: list[str] = [r.id for r in runs if r.id]
     if not run_ids:
         return 0, {}
     raw: dict[str, list[float]] = {}
@@ -1193,8 +1194,8 @@ def _experiment_scores(
 
 def cmd_experiment_show(args: argparse.Namespace) -> None:
     client = make_client()
-    p = read_project(client, args.experiment)
-    runs = asyncio.run(query_runs(client, p))
+    p: TracerSessionResult = read_project(client, args.experiment)
+    runs: list[Run] = asyncio.run(query_runs(client, p))
     run_count, scores = _experiment_scores(client, runs)
     print(
         json.dumps(
@@ -1216,9 +1217,8 @@ def cmd_experiment_show(args: argparse.Namespace) -> None:
 
 def cmd_experiment_compare(args: argparse.Namespace) -> None:
     client = make_client()
-    p1, p2 = [
-        read_project(client, name) for name in (args.experiment1, args.experiment2)
-    ]
+    p1: TracerSessionResult = read_project(client, args.experiment1)
+    p2: TracerSessionResult = read_project(client, args.experiment2)
     with asyncio.Runner() as runner:
         n1, scores1 = _experiment_scores(client, runner.run(query_runs(client, p1)))
         n2, scores2 = _experiment_scores(client, runner.run(query_runs(client, p2)))
@@ -1242,7 +1242,7 @@ def cmd_experiment_compare(args: argparse.Namespace) -> None:
 
 def cmd_experiment_results(args: argparse.Namespace) -> None:
     client = make_client()
-    p = read_project(client, args.experiment)
+    p: TracerSessionResult = read_project(client, args.experiment)
     for run in asyncio.run(
         query_runs(client, p, "INPUTS", "OUTPUTS", "FEEDBACK_STATS")
     ):
@@ -1268,8 +1268,10 @@ def cmd_experiment_results(args: argparse.Namespace) -> None:
 def cmd_experiment_stats(args: argparse.Namespace) -> None:
     """Print per-scenario consistency stats with ASCII score distributions."""
     client = make_client()
-    p = read_project(client, args.experiment)
-    runs = asyncio.run(query_runs(client, p, "REFERENCE_EXAMPLE_ID", "INPUTS"))
+    p: TracerSessionResult = read_project(client, args.experiment)
+    runs: list[Run] = asyncio.run(
+        query_runs(client, p, "REFERENCE_EXAMPLE_ID", "INPUTS")
+    )
     if not runs:
         print("No runs found.")
         return
@@ -1438,7 +1440,7 @@ class _ExperimentTraces(NamedTuple):
     latest_run_time: datetime | None
 
 
-def _collect_experiment_traces(client: Any, experiment: str) -> _ExperimentTraces:
+def _collect_experiment_traces(client: Client, experiment: str) -> _ExperimentTraces:
     """Collect an experiment's tool queries, RAG responses, and latest run time.
 
     Consolidates what were three separate scans of the same experiment — each
@@ -1451,13 +1453,15 @@ def _collect_experiment_traces(client: Any, experiment: str) -> _ExperimentTrace
     independent retrieval sample, while ``example_id`` carries the scenario link
     used for per-STOPGAP filtering downstream.
     """
-    p = read_project(client, experiment)
+    p: TracerSessionResult = read_project(client, experiment)
 
     run_to_example: dict[str, str] = {}
     latest_run_time: datetime | None = None
     with asyncio.Runner() as runner:
-        roots = runner.run(query_runs(client, p, "REFERENCE_EXAMPLE_ID", "START_TIME"))
-        tools = runner.run(
+        roots: list[Run] = runner.run(
+            query_runs(client, p, "REFERENCE_EXAMPLE_ID", "START_TIME")
+        )
+        tools: list[Run] = runner.run(
             query_runs(client, p, "TRACE_ID", "INPUTS", "OUTPUTS", tools=True)
         )
     for run in roots:
@@ -1632,7 +1636,7 @@ def _datastore_unchanged_since_experiment(
 
 def cmd_run_list(args: argparse.Namespace) -> None:
     client = make_client()
-    p = read_project(client, args.experiment)
+    p: TracerSessionResult = read_project(client, args.experiment)
     headers = None if args.no_header else ("UUID", "NAME", "STATUS")
     _tabulate(
         [
@@ -1654,8 +1658,10 @@ def cmd_run_exemplars(args: argparse.Namespace) -> None:
     pick for 'runs trace --project <name-or-uuid> --verbose'.
     """
     client = make_client()
-    p = read_project(client, args.experiment)
-    runs = asyncio.run(query_runs(client, p, "REFERENCE_EXAMPLE_ID", "INPUTS"))
+    p: TracerSessionResult = read_project(client, args.experiment)
+    runs: list[Run] = asyncio.run(
+        query_runs(client, p, "REFERENCE_EXAMPLE_ID", "INPUTS")
+    )
     if not runs:
         print("No runs found.")
         return
@@ -1705,10 +1711,10 @@ def cmd_run_exemplars(args: argparse.Namespace) -> None:
 
 def cmd_run_show(args: argparse.Namespace) -> None:
     client = make_client()
-    project_id = str(read_project(client, args.project).id)
+    project_id: str = str(read_project(client, args.project).id)
     with asyncio.Runner() as runner:
         for run_id in args.run_id:
-            run = runner.run(
+            run: Run = runner.run(
                 client.runs.retrieve(
                     run_id,
                     project_id=project_id,
@@ -1750,18 +1756,18 @@ _TRACE_SNIP = 5000  # max chars shown per tool/llm content block before truncati
 
 def cmd_run_trace(args: argparse.Namespace) -> None:
     client = make_client()
-    project_id = str(read_project(client, args.project).id)
+    project_id: str = str(read_project(client, args.project).id)
     verbose: bool = args.verbose
     fields: list[RunSelectField] = ["ID", "TRACE_ID", "NAME", "RUN_TYPE", "STATUS"]
     if verbose:
         fields.extend(["INPUTS", "OUTPUTS"])
     with asyncio.Runner() as runner:
-        run = runner.run(
+        run: Run = runner.run(
             client.runs.retrieve(args.run_id, project_id=project_id, selects=fields)
         )
         if not run.trace_id:
             raise ValueError(f"Missing trace ID for run {args.run_id}")
-        trace = runner.run(
+        trace: TraceListRunsResponse = runner.run(
             client.traces.list_runs(
                 run.trace_id, project_id=project_id, selects=[*fields, "PARENT_RUN_IDS"]
             )
@@ -1780,10 +1786,10 @@ def cmd_run_trace(args: argparse.Namespace) -> None:
             )
         return text
 
-    def print_run(r: Any, depth: int = 0) -> None:
+    def print_run(r: Run, depth: int = 0) -> None:
         indent = "  " * depth
-        run_type = (r.run_type or "").lower()
-        status = (r.status or "").lower()
+        run_type: str = (r.run_type or "").lower()
+        status: str = (r.status or "").lower()
         print(f"{indent}{r.name}  ({run_type})  status={status}")
         if verbose:
             if run_type == "tool":
@@ -1794,7 +1800,10 @@ def cmd_run_trace(args: argparse.Namespace) -> None:
                 print(f"{indent}  out {_snip(text)}")
             elif run_type == "llm":
                 # Show the last message in the output (the model reply).
-                generations = (r.outputs or {}).get("generations", [[]])
+                generations = cast(
+                    list[list[dict[str, Any]]],
+                    (r.outputs or {}).get("generations", [[]]),
+                )
                 for gen_list in generations:
                     for gen in gen_list:
                         text = gen.get("text") or json.dumps(gen.get("message", {}))
