@@ -37,7 +37,7 @@ jobs:
       issues: write
       id-token: write      # Required by claude-code-action for internal token management.
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: anthropics/claude-code-action@v1
         with:
