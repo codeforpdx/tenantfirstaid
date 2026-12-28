@@ -4,12 +4,17 @@ import enum
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
+import httpx2
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from langsmith import Client
+from langsmith.schemas import TracerSessionResult
+from langsmith.types import Run
 
 from evaluate.langsmith_dataset import (
     RETENTION_DAYS,
@@ -55,6 +60,7 @@ from evaluate.langsmith_dataset import (
     cmd_example_update,
     cmd_experiment_compare,
     cmd_experiment_markdown,
+    cmd_experiment_results,
     cmd_experiment_show,
     cmd_experiment_stats,
     cmd_run_exemplars,
@@ -1939,6 +1945,90 @@ def test_local_or_remote_classification(value):
 # ── _experiment_scores ─────────────────────────────────────────────────────────
 
 
+def _query_result(runs: list[Any]) -> MagicMock:
+    """Return an async iterable like the SDK paginator."""
+    result = MagicMock()
+    result.__aiter__.return_value = runs
+    return result
+
+
+def test_experiment_results_follows_smithdb_cursor_and_keeps_older_runs(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project_id = uuid4()
+    start = datetime.now(timezone.utc) - timedelta(days=60)
+    project = TracerSessionResult(
+        id=project_id, tenant_id=uuid4(), reference_dataset_id=None, start_time=start
+    )
+    requests: list[dict[str, Any]] = []
+
+    async def send(request: httpx2.Request, **kwargs: Any) -> httpx2.Response:
+        assert request.url.path == "/api/v2/runs/query"
+        payload = json.loads(request.content)
+        requests.append(payload)
+        item = {
+            "id": str(len(requests)),
+            "inputs": {"query": "example"},
+            "outputs": {"answer": "ok"},
+            "feedback_stats": {"tone": {"avg": 0.5}},
+        }
+        page = {"items": [item]}
+        if len(requests) == 1:
+            page["next_cursor"] = "next"
+        return httpx2.Response(200, request=request, json=page)
+
+    client = Client(
+        api_key="test",
+        api_url="https://example.invalid",
+        info={"version": "0.18.0"},
+        auto_batch_tracing=False,
+    )
+    with (
+        patch("evaluate.langsmith_dataset.make_client", return_value=client),
+        patch.object(Client, "read_project", return_value=project),
+        patch.object(httpx2.AsyncClient, "send", side_effect=send),
+    ):
+        cmd_experiment_results(MagicMock(experiment="test"))
+
+    first, second = requests
+    assert first["is_root"] is True
+    assert first["project_ids"] == [str(project_id)]
+    assert datetime.fromisoformat(first["min_start_time"]) == start - timedelta(hours=1)
+    assert datetime.fromisoformat(first["max_start_time"]) > datetime.now(timezone.utc)
+    assert set(first["selects"]) == {"ID", "INPUTS", "OUTPUTS", "FEEDBACK_STATS"}
+    assert second == {**first, "cursor": "next"}
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["run_id"] for row in rows] == ["1", "2"]
+    assert rows[1]["feedback"] == {"tone": {"avg": 0.5}}
+
+
+def test_missing_project_timestamp_uses_retention_window() -> None:
+    client = MagicMock()
+    client.read_project.return_value = TracerSessionResult(
+        id=uuid4(), tenant_id=uuid4(), reference_dataset_id=None
+    )
+    client.runs.query.return_value = _query_result([])
+    window = timedelta(days=RETENTION_DAYS)
+    before = datetime.now(timezone.utc) - window
+    with patch("evaluate.langsmith_dataset.make_client", return_value=client):
+        cmd_experiment_show(MagicMock(experiment="test"))
+    since = client.runs.query.call_args.kwargs["min_start_time"]
+    assert before <= since <= datetime.now(timezone.utc) - window
+
+
+def test_experiment_results_distinguishes_empty_and_missing_feedback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = MagicMock()
+    client.runs.query.return_value = _query_result(
+        [Run(id="one", feedback_stats={}), Run(id="two")]
+    )
+    with patch("evaluate.langsmith_dataset.make_client", return_value=client):
+        cmd_experiment_results(MagicMock(experiment="test"))
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["feedback"] for row in rows] == [{}, None]
+
+
 def _make_run(run_id=None, example_id=None, query=None):
     r = MagicMock()
     r.id = run_id or uuid4()
@@ -1964,8 +2054,7 @@ def _make_feedback(run_id, key, score):
 
 def test_experiment_scores_no_runs():
     client = MagicMock()
-    client.list_runs.return_value = []
-    count, scores = _experiment_scores(client, "proj-id")
+    count, scores = _experiment_scores(client, [])
     assert count == 0
     assert scores == {}
 
@@ -1973,13 +2062,12 @@ def test_experiment_scores_no_runs():
 def test_experiment_scores_aggregates_mean_and_pstdev():
     run = _make_run()
     client = MagicMock()
-    client.list_runs.return_value = [run]
     client.list_feedback.return_value = [
         _make_feedback(run.id, "legal correctness", 1.0),
         _make_feedback(run.id, "legal correctness", 0.5),
         _make_feedback(run.id, "legal correctness", 0.5),
     ]
-    count, scores = _experiment_scores(client, "proj-id")
+    count, scores = _experiment_scores(client, [run])
     assert count == 1
     mean, std = scores["legal correctness"]
     assert round(mean, 4) == round(2.0 / 3.0, 4)
@@ -1989,12 +2077,11 @@ def test_experiment_scores_aggregates_mean_and_pstdev():
 def test_experiment_scores_ignores_none_score():
     run = _make_run()
     client = MagicMock()
-    client.list_runs.return_value = [run]
     client.list_feedback.return_value = [
         _make_feedback(run.id, "tone", None),
         _make_feedback(run.id, "tone", 1.0),
     ]
-    _, scores = _experiment_scores(client, "proj-id")
+    _, scores = _experiment_scores(client, [run])
     mean, _ = scores["tone"]
     assert mean == 1.0
 
@@ -2002,12 +2089,11 @@ def test_experiment_scores_ignores_none_score():
 def test_experiment_scores_multiple_evaluator_keys():
     run = _make_run()
     client = MagicMock()
-    client.list_runs.return_value = [run]
     client.list_feedback.return_value = [
         _make_feedback(run.id, "legal correctness", 1.0),
         _make_feedback(run.id, "tone", 0.5),
     ]
-    _, scores = _experiment_scores(client, "proj-id")
+    _, scores = _experiment_scores(client, [run])
     assert set(scores.keys()) == {"legal correctness", "tone"}
 
 
@@ -2028,7 +2114,7 @@ def test_cmd_experiment_show_outputs_json(capsys):
     run = _make_run()
     mock_client = MagicMock()
     mock_client.read_project.return_value = _make_project("my-exp")
-    mock_client.list_runs.return_value = [run]
+    mock_client.runs.query.return_value = _query_result([run])
     mock_client.list_feedback.return_value = [
         _make_feedback(run.id, "legal correctness", 1.0),
     ]
@@ -2048,10 +2134,10 @@ def test_cmd_experiment_show_outputs_json(capsys):
 
 
 def _mock_client_for_compare(runs1, feedback1, runs2, feedback2):
-    """Return a client whose list_runs/list_feedback alternate between two experiments."""
+    """Return a client whose run queries and feedback alternate between two experiments."""
     client = MagicMock()
     client.read_project.side_effect = [_make_project("exp-A"), _make_project("exp-B")]
-    client.list_runs.side_effect = [runs1, runs2]
+    client.runs.query.side_effect = [_query_result(runs1), _query_result(runs2)]
     client.list_feedback.side_effect = [feedback1, feedback2]
     return client
 
@@ -2130,7 +2216,7 @@ def _mock_client_for_stats(runs, feedback, examples):
     p = MagicMock()
     p.id = "proj-id"
     client.read_project.return_value = p
-    client.list_runs.return_value = iter(runs)
+    client.runs.query.return_value = _query_result(runs)
     client.list_feedback.return_value = iter(feedback)
     client.list_examples.return_value = iter(examples)
     return client
@@ -2205,7 +2291,7 @@ def _mock_client_for_exemplars(runs, feedback, examples):
     p = MagicMock()
     p.id = "proj-id"
     client.read_project.return_value = p
-    client.list_runs.return_value = iter(runs)
+    client.runs.query.return_value = _query_result(runs)
     client.list_feedback.return_value = iter(feedback)
     client.list_examples.return_value = iter(examples)
     return client
@@ -2363,18 +2449,30 @@ def test_cmd_run_show_single_uuid(capsys):
     mock_run = MagicMock()
     mock_run.id = run_id
     mock_run.name = "Target"
-    mock_run.status = "success"
+    mock_run.status = "SUCCESS"
     mock_run.inputs = {"query": "test"}
     mock_run.outputs = {"answer": "42"}
     mock_run.error = None
 
     client = MagicMock()
-    client.read_run.return_value = mock_run
+    client.read_project.return_value = _make_project("test")
+    client.runs.retrieve = AsyncMock(return_value=mock_run)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_show(MagicMock(run_id=[str(run_id)]))
+        cmd_run_show(
+            build_parser().parse_args(
+                ["runs", "show", "--project", "test", str(run_id)]
+            )
+        )
+    client.read_project.assert_called_once_with(project_name="test")
+    client.runs.retrieve.assert_awaited_once_with(
+        str(run_id),
+        project_id="proj-id",
+        selects=["ID", "NAME", "STATUS", "INPUTS", "OUTPUTS", "ERROR"],
+    )
 
     out = json.loads(capsys.readouterr().out)
     assert out["id"] == str(run_id)
+    assert out["status"] == "success"
     assert out["name"] == "Target"
     assert out["inputs"] == {"query": "test"}
 
@@ -2383,7 +2481,7 @@ def test_cmd_run_show_multiple_uuids(capsys):
     """Prints one JSON object per UUID when multiple are given."""
     id_a, id_b = uuid4(), uuid4()
 
-    def _mock_read_run(run_id):
+    def _mock_retrieve(run_id: str, **kwargs: Any) -> MagicMock:
         r = MagicMock()
         r.id = run_id
         r.name = f"run-{run_id}"
@@ -2394,37 +2492,55 @@ def test_cmd_run_show_multiple_uuids(capsys):
         return r
 
     client = MagicMock()
-    client.read_run.side_effect = _mock_read_run
+    project_id = str(uuid4())
+    client.read_project.return_value = _make_project("test", project_id)
+    client.runs.retrieve = AsyncMock(side_effect=_mock_retrieve)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_show(MagicMock(run_id=[str(id_a), str(id_b)]))
+        cmd_run_show(MagicMock(project=project_id, run_id=[str(id_a), str(id_b)]))
 
-    capsys.readouterr()
-    # Two separate JSON objects means read_run was called twice.
-    assert client.read_run.call_count == 2
+    output = capsys.readouterr().out
+    assert output.index(str(id_a)) < output.index(str(id_b))
+    client.read_project.assert_called_once_with(project_id=project_id)
+    assert client.runs.retrieve.await_count == 2
+    assert all(
+        call.kwargs["project_id"] == project_id
+        for call in client.runs.retrieve.await_args_list
+    )
 
 
 # ── cmd_run_trace ──────────────────────────────────────────────────────────────
 
 
-def _make_trace_run(name="root", run_type="chain", status="success", child_runs=None):
+def _make_trace_run(
+    name: str = "root", run_type: str = "chain", status: str = "success"
+) -> MagicMock:
     """Build a minimal mock run for cmd_run_trace tests."""
     r = MagicMock()
     r.name = name
-    r.run_type = run_type
-    r.status = status
-    r.child_runs = child_runs or []
+    r.run_type = run_type.upper()
+    r.status = status.upper()
+    r.id = str(uuid4())
+    r.trace_id = r.id
+    r.parent_run_ids = []
     r.inputs = {}
     r.outputs = {}
     return r
 
 
+def _trace_client(run: MagicMock, *items: MagicMock) -> MagicMock:
+    client = MagicMock()
+    client.read_project.return_value = _make_project("test")
+    client.runs.retrieve = AsyncMock(return_value=run)
+    client.traces.list_runs = AsyncMock(return_value=MagicMock(items=list(items)))
+    return client
+
+
 def test_cmd_run_trace_non_verbose_prints_name_and_type(capsys):
     """Without --verbose, only the name, run_type, and status are printed."""
     run = _make_trace_run(name="my-chain", run_type="chain", status="success")
-    client = MagicMock()
-    client.read_run.return_value = run
+    client = _trace_client(run)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_trace(MagicMock(run_id=str(uuid4()), verbose=False))
+        cmd_run_trace(MagicMock(project="test", run_id=str(uuid4()), verbose=False))
     out = capsys.readouterr().out
     assert "my-chain" in out
     assert "chain" in out
@@ -2436,10 +2552,9 @@ def test_cmd_run_trace_non_verbose_omits_inputs_outputs(capsys):
     tool_run = _make_trace_run(name="retrieve", run_type="tool", status="success")
     tool_run.inputs = {"query": "eviction notice"}
     tool_run.outputs = {"output": "ORS 90.394 text"}
-    client = MagicMock()
-    client.read_run.return_value = tool_run
+    client = _trace_client(tool_run)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_trace(MagicMock(run_id=str(uuid4()), verbose=False))
+        cmd_run_trace(MagicMock(project="test", run_id=str(uuid4()), verbose=False))
     out = capsys.readouterr().out
     assert "eviction notice" not in out
     assert "ORS 90.394" not in out
@@ -2450,10 +2565,9 @@ def test_cmd_run_trace_verbose_prints_tool_inputs(capsys):
     tool_run = _make_trace_run(name="retrieve", run_type="tool", status="success")
     tool_run.inputs = {"query": "eviction notice"}
     tool_run.outputs = {"output": "ORS 90.394 text"}
-    client = MagicMock()
-    client.read_run.return_value = tool_run
+    client = _trace_client(tool_run)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_trace(MagicMock(run_id=str(uuid4()), verbose=True))
+        cmd_run_trace(MagicMock(project="test", run_id=str(uuid4()), verbose=True))
     out = capsys.readouterr().out
     assert "in  query" in out
     assert "eviction notice" in out
@@ -2464,10 +2578,9 @@ def test_cmd_run_trace_verbose_prints_tool_output(capsys):
     tool_run = _make_trace_run(name="retrieve", run_type="tool", status="success")
     tool_run.inputs = {}
     tool_run.outputs = {"output": "ORS 90.394 text"}
-    client = MagicMock()
-    client.read_run.return_value = tool_run
+    client = _trace_client(tool_run)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_trace(MagicMock(run_id=str(uuid4()), verbose=True))
+        cmd_run_trace(MagicMock(project="test", run_id=str(uuid4()), verbose=True))
     out = capsys.readouterr().out
     assert "out" in out
     assert "ORS 90.394 text" in out
@@ -2480,10 +2593,9 @@ def test_cmd_run_trace_verbose_prints_llm_generation(capsys):
     llm_run.outputs = {
         "generations": [[{"text": "You are protected under ORS 90.453."}]]
     }
-    client = MagicMock()
-    client.read_run.return_value = llm_run
+    client = _trace_client(llm_run)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_trace(MagicMock(run_id=str(uuid4()), verbose=True))
+        cmd_run_trace(MagicMock(project="test", run_id=str(uuid4()), verbose=True))
     out = capsys.readouterr().out
     assert "ORS 90.453" in out
 
@@ -2493,17 +2605,32 @@ def test_cmd_run_trace_verbose_recurses_into_child_runs(capsys):
     child = _make_trace_run(name="child-tool", run_type="tool", status="success")
     child.inputs = {"query": "child input"}
     child.outputs = {"output": "child output"}
-    parent = _make_trace_run(
-        name="parent-chain", run_type="chain", status="success", child_runs=[child]
-    )
-    client = MagicMock()
-    client.read_run.return_value = parent
+    root = _make_trace_run(name="unrelated-root")
+    parent = _make_trace_run(name="parent-chain")
+    parent.trace_id = root.id
+    parent.parent_run_ids = [root.id]
+    child.parent_run_ids = [root.id, parent.id]
+    grandchild = _make_trace_run(name="nested")
+    grandchild.parent_run_ids = [root.id, parent.id, child.id]
+    sibling = _make_trace_run(name="unrelated-sibling")
+    sibling.parent_run_ids = [root.id]
+    client = _trace_client(parent, root, parent, sibling, grandchild, child)
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
-        cmd_run_trace(MagicMock(run_id=str(uuid4()), verbose=True))
+        cmd_run_trace(
+            build_parser().parse_args(
+                ["runs", "trace", parent.id, "--project", "test", "--verbose"]
+            )
+        )
+    request = client.traces.list_runs.await_args
+    assert request.args == (root.id,)
+    assert request.kwargs["project_id"] == "proj-id"
+    assert {"PARENT_RUN_IDS", "INPUTS", "OUTPUTS"} <= set(request.kwargs["selects"])
     out = capsys.readouterr().out
-    assert "parent-chain" in out
-    assert "child-tool" in out
+    assert out.startswith("parent-chain")
+    assert "\n  child-tool" in out
+    assert "\n    nested" in out
     assert "child input" in out
+    assert "unrelated" not in out
 
 
 # ── _collect_experiment_traces ────────────────────────────────────────────────
@@ -2531,11 +2658,19 @@ def test_collect_tool_responses_groups_by_run():
     example_id = uuid4()
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [
-        [_make_root_run(root_id, example_id)],
-        [_make_tool_run(root_id, "ORS 90.425 text here")],
-    ]
+    client.runs.query.side_effect = map(
+        _query_result,
+        [
+            [_make_root_run(root_id, example_id)],
+            [_make_tool_run(root_id, "ORS 90.425 text here")],
+        ],
+    )
     result = _collect_experiment_traces(client, "exp-name").runs_by_id
+    roots, tools = client.runs.query.call_args_list
+    assert roots.kwargs["is_root"] is True
+    assert tools.kwargs["run_type"] == "TOOL"
+    assert "is_root" not in tools.kwargs
+    assert {"TRACE_ID", "INPUTS", "OUTPUTS"} <= set(tools.kwargs["selects"])
     assert str(root_id) in result
     assert result[str(root_id)]["example_id"] == str(example_id)
     assert result[str(root_id)]["responses"] == ["ORS 90.425 text here"]
@@ -2547,13 +2682,16 @@ def test_collect_tool_responses_multiple_calls_same_run():
     example_id = uuid4()
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [
-        [_make_root_run(root_id, example_id)],
+    client.runs.query.side_effect = map(
+        _query_result,
         [
-            _make_tool_run(root_id, "first response"),
-            _make_tool_run(root_id, "second response"),
+            [_make_root_run(root_id, example_id)],
+            [
+                _make_tool_run(root_id, "first response"),
+                _make_tool_run(root_id, "second response"),
+            ],
         ],
-    ]
+    )
     result = _collect_experiment_traces(client, "exp-name").runs_by_id
     assert len(result[str(root_id)]["responses"]) == 2
 
@@ -2565,16 +2703,19 @@ def test_collect_tool_responses_separates_repetitions_of_same_example():
     example_id = uuid4()
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [
+    client.runs.query.side_effect = map(
+        _query_result,
         [
-            _make_root_run(root_id_a, example_id),
-            _make_root_run(root_id_b, example_id),
+            [
+                _make_root_run(root_id_a, example_id),
+                _make_root_run(root_id_b, example_id),
+            ],
+            [
+                _make_tool_run(root_id_a, "rep A response"),
+                _make_tool_run(root_id_b, "rep B response"),
+            ],
         ],
-        [
-            _make_tool_run(root_id_a, "rep A response"),
-            _make_tool_run(root_id_b, "rep B response"),
-        ],
-    ]
+    )
     result = _collect_experiment_traces(client, "exp-name").runs_by_id
     assert len(result) == 2
     assert result[str(root_id_a)]["example_id"] == str(example_id)
@@ -2588,13 +2729,16 @@ def test_collect_tool_responses_skips_unmatched_trace_id():
     orphan_id = uuid4()
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [
-        [_make_root_run(root_id, example_id)],
+    client.runs.query.side_effect = map(
+        _query_result,
         [
-            _make_tool_run(root_id, "matched response"),
-            _make_tool_run(orphan_id, "unmatched response"),
+            [_make_root_run(root_id, example_id)],
+            [
+                _make_tool_run(root_id, "matched response"),
+                _make_tool_run(orphan_id, "unmatched response"),
+            ],
         ],
-    ]
+    )
     result = _collect_experiment_traces(client, "exp-name").runs_by_id
     assert len(result) == 1
     assert result[str(root_id)]["responses"] == ["matched response"]
@@ -2608,10 +2752,13 @@ def test_collect_tool_responses_skips_empty_output():
     empty_run.outputs = {}
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [
-        [_make_root_run(root_id, example_id)],
-        [empty_run],
-    ]
+    client.runs.query.side_effect = map(
+        _query_result,
+        [
+            [_make_root_run(root_id, example_id)],
+            [empty_run],
+        ],
+    )
     result = _collect_experiment_traces(client, "exp-name").runs_by_id
     assert result == {}
 
@@ -2624,10 +2771,13 @@ def test_collect_tool_responses_accepts_content_key():
     run.outputs = {"content": "ORS 90.325 content"}
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [
-        [_make_root_run(root_id, example_id)],
-        [run],
-    ]
+    client.runs.query.side_effect = map(
+        _query_result,
+        [
+            [_make_root_run(root_id, example_id)],
+            [run],
+        ],
+    )
     result = _collect_experiment_traces(client, "exp-name").runs_by_id
     assert result[str(root_id)]["responses"] == ["ORS 90.325 content"]
 
@@ -2638,14 +2788,17 @@ def test_collect_experiment_traces_collects_unique_sorted_queries():
     example_id = uuid4()
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [
-        [_make_root_run(root_id, example_id)],
+    client.runs.query.side_effect = map(
+        _query_result,
         [
-            _make_tool_run(root_id, "r1", query="beta query"),
-            _make_tool_run(root_id, "r2", query="alpha query"),
-            _make_tool_run(root_id, "r3", query="beta query"),
+            [_make_root_run(root_id, example_id)],
+            [
+                _make_tool_run(root_id, "r1", query="beta query"),
+                _make_tool_run(root_id, "r2", query="alpha query"),
+                _make_tool_run(root_id, "r3", query="beta query"),
+            ],
         ],
-    ]
+    )
     assert _collect_experiment_traces(client, "exp-name").queries == [
         "alpha query",
         "beta query",
@@ -2903,7 +3056,10 @@ def test_collect_experiment_traces_latest_run_time_returns_max():
     client.read_project.return_value = MagicMock(id=uuid4())
     r1 = MagicMock(start_time=datetime(2026, 6, 1, 10, 0, 0), reference_example_id=None)
     r2 = MagicMock(start_time=datetime(2026, 6, 1, 11, 0, 0), reference_example_id=None)
-    client.list_runs.side_effect = [[r1, r2], []]  # root-run pass, then tool-run pass
+    client.runs.query.side_effect = [
+        _query_result([r1, r2]),
+        _query_result([]),
+    ]  # root-run pass, then tool-run pass
     traces = _collect_experiment_traces(client, "exp")
     assert traces.latest_run_time == datetime(2026, 6, 1, 11, 0, 0)
 
@@ -2912,7 +3068,10 @@ def test_collect_experiment_traces_latest_run_time_none_when_no_runs():
     """latest_run_time is None when there are no root runs with start times."""
     client = MagicMock()
     client.read_project.return_value = MagicMock(id=uuid4())
-    client.list_runs.side_effect = [[], []]  # root-run pass, then tool-run pass
+    client.runs.query.side_effect = [
+        _query_result([]),
+        _query_result([]),
+    ]  # root-run pass, then tool-run pass
     assert _collect_experiment_traces(client, "exp").latest_run_time is None
 
 
@@ -3074,7 +3233,7 @@ def _md_args(file, *, days=RETENTION_DAYS, force=False, dry_run=False):
 def _md_client(runs):
     client = MagicMock()
     client.read_project.return_value = _make_project("tenantfirstaid-prod", "proj-1")
-    client.list_runs.return_value = runs
+    client.runs.query.return_value = _query_result(runs)
     return client
 
 
@@ -3131,7 +3290,7 @@ def test_cmd_experiment_markdown_respects_days(tmp_path):
     with patch("evaluate.langsmith_dataset.make_client", return_value=client):
         cmd_experiment_markdown(_md_args(out, days=3))
 
-    start_time = client.list_runs.call_args.kwargs["start_time"]
+    start_time = client.runs.query.call_args.kwargs["min_start_time"]
     expected = datetime.now(timezone.utc) - timedelta(days=3)
     assert abs((expected - start_time).total_seconds()) < 60
     assert "Window: last 3 days" in out.read_text()
@@ -3147,7 +3306,7 @@ def test_cmd_experiment_markdown_clamps_and_warns(tmp_path, capsys):
     assert "exceeds" in err
     assert f"clamping to {RETENTION_DAYS}" in err
 
-    start_time = client.list_runs.call_args.kwargs["start_time"]
+    start_time = client.runs.query.call_args.kwargs["min_start_time"]
     expected = datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
     assert abs((expected - start_time).total_seconds()) < 60
     assert f"Window: last {RETENTION_DAYS} days" in out.read_text()

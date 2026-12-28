@@ -22,12 +22,15 @@ Usage:
 """
 
 import argparse
+import asyncio
 import statistics
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
 from langsmith import Client
+from langsmith.schemas import Example, TracerSessionResult
+from langsmith.types import Run
 
 from evaluate import tracing
 from evaluate.eval_history import write_variance_entry
@@ -35,6 +38,7 @@ from evaluate.langsmith_evaluators import (
     legal_correctness_evaluator,
     tone_evaluator,
 )
+from evaluate.langsmith_runs import query_runs, read_project
 from evaluate.results_display import ScenarioResult, print_consistency_stats
 
 # How many progress lines to emit during the thread-pool run.
@@ -52,16 +56,17 @@ _ALL_EVALUATORS = {
 def _fetch_runs_and_examples(
     client: Client,
     experiment_name: str,
-) -> List[Tuple[Any, Any]]:
-    """Return (run, example) pairs for all root runs in an experiment."""
-    runs = list(
-        client.list_runs(
-            project_name=experiment_name,
-            is_root=True,
-        )
+) -> List[Tuple[Run, Example]]:
+    """Return (run, example) pairs for all root runs in an experiment.
+
+    This synchronous CLI helper starts its own event loop for the run query.
+    """
+    project: TracerSessionResult = read_project(client, experiment_name)
+    runs: List[Run] = asyncio.run(
+        query_runs(client, project, "REFERENCE_EXAMPLE_ID", "INPUTS", "OUTPUTS")
     )
 
-    pairs = []
+    pairs: List[Tuple[Run, Example]] = []
     for run in runs:
         if run.reference_example_id is None:
             continue
