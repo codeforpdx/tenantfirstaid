@@ -14,8 +14,12 @@ on:
 jobs:
   backend-test:
     runs-on: ubuntu-latest
+    # Run in the same image as backend/Dockerfile, so keep the two digests in step.
+    container: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6
     defaults:
       run:
+        # Container jobs default to sh.
+        shell: bash
         working-directory: backend
 
     # Add "id-token" with the intended permissions.
@@ -24,6 +28,8 @@ jobs:
       id-token: 'write'
 
     env:
+      # Fail instead of downloading a Python other than the image's.
+      UV_PYTHON_DOWNLOADS: never
       GOOGLE_CLOUD_LOCATION: global
       MODEL_NAME: gemini-helium
       SHOW_MODEL_THINKING: true
@@ -35,17 +41,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: "backend/uv.lock"
-          # Install a specific version of uv.
-          version: "0.14.0"
-
-      - name: Set up Python
-        run: uv python install 3.13
 
       - name: Sync dependencies
         run: uv sync --dev
