@@ -10,7 +10,7 @@
 # Mirror backend/Dockerfile's ghcr.io/astral-sh/uv:python3.13-* base.
 # Pinned to an exact version (for reproducibility, and because the aqua backend's
 # `latest` alias currently 404s on astral-sh/uv). Bump as new uv releases land.
-uv = "0.11.26"
+uv = "0.14.0"
 
 [env]
 # Let uv own the Python interpreter (as the uv:python3.13 base image does), so

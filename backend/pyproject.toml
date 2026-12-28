@@ -7,15 +7,15 @@ name = "tenantfirstaid"
 version = "0.5.0"
 requires-python = ">=3.12,<3.14" # langchain_core triggers a Pydantic V1 warning, https://github.com/langchain-ai/langchain/issues/34441
 dependencies = [
-  "flask>=3.1.1",
+  "flask>=3.1.3",
   "flask-mailman>=1.1.1",
   "Flask_Limiter>=3.12",
-  "flask-cors>=4.0.0",
+  "flask-cors>=6.0.0",
   "xhtml2pdf>=0.2.17",
   "gunicorn>=23.0.0",
-  "python-dotenv",
-  "langchain>=1.2.10,<2.0.0",
-  "langchain-core>=1.2.11",
+  "python-dotenv>=1.2.2",
+  "langchain>=1.3.9,<2.0.0",
+  "langchain-core>=1.3.3",
   "langchain-google-community[vertexaisearch]>=3.0.1",
   "langchain-google-genai>=4.1.2",
   "google-auth>=2.40.3",
@@ -49,11 +49,12 @@ dev = [
     "ty>=0.0.1a11",
     "pyrefly>=0.21.0",
     "polars>=1.35.2",
-    "pytest>=8.4.0",
+    "pytest>=9.0.3",
     "pytest-asyncio>=0.23.0",
     "pytest-cov>=6.1.1",
     "pytest-mock>=3.14.1",
-    "langsmith[pytest]>=0.10.15",
+    # 0.17 changes the traces API that evaluate/ uses, stay below it until #405 is done.
+    "langsmith[pytest]>=0.16.11,<0.17",
     "openevals>=0.1.2",
     "types-Flask>=1.1.6",
     "types-flask-cors>=6.0.0.20250809",
@@ -63,7 +64,7 @@ dev = [
     "pandas>=3.0.1",
     "jsonschema>=4.26.0",
     "types-jsonschema>=4.26.0.20260202",
-    "langgraph-cli[inmem]>=0.4.15",
+    "langgraph-cli[inmem]>=0.4.32",
     "hypothesis>=6.151.9",
     # Docs generator for the `docs` task; needs Quarto (installed in the Dockerfile ci stage).
     "great-docs>=0.14.1",
@@ -97,3 +98,15 @@ show_missing = true
 
 [tool.uv]
 exclude-newer = "1 week"
+# Fail on an older uv, such as one already installed on a server, instead of
+# continuing with it. Keep in step with the version pinned in CI, mise and Docker.
+required-version = ">=0.14.0"
+# Security floors for transitive dependencies. The langgraph and langsmith floors
+# are the first releases that replace the vulnerable orjson with meteorjson.
+constraint-dependencies = [
+    "langgraph-api>=0.18.9",
+    "langgraph-sdk>=0.4.16",
+    "langsmith>=0.16.11",
+    "pypdf>=7.2.0",
+    "svglib>=2.5.0",
+]
