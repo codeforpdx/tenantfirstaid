@@ -3,7 +3,7 @@ ARG PORT=5173
 # -----------------------------------------------
 # base: install deps and copy source
 # -----------------------------------------------
-FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS base
 
 WORKDIR /workspace/frontend
 
@@ -57,7 +57,7 @@ RUN npm run build
 # -----------------------------------------------
 # production: minimal image to serve static files
 # -----------------------------------------------
-FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS production
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS production
 
 ARG PORT
 ENV PORT=${PORT}

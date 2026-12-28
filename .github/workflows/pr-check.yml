@@ -87,6 +87,8 @@ jobs:
 
   frontend-build:
     runs-on: ubuntu-latest
+    # Run in the same image as frontend/Dockerfile, so keep the two digests in step.
+    container: node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 
     permissions:
       contents: 'read'
@@ -97,13 +99,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7.3.0
