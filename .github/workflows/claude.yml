@@ -1,9 +1,8 @@
 name: Claude Code
 
-# Both triggers fire in the base repo context regardless of whether the comment
-# came from a fork — secrets and GITHUB_TOKEN write permissions are always available.
-# This is the property that makes issue_comment safe to use with privileged jobs,
-# unlike pull_request which runs in the fork's context without secrets.
+# issue_comment runs in the base repo context even on fork PRs, so secrets are
+# available. pull_request_review_comment on a fork PR runs without secrets, so
+# inline review comments do not reach Claude there.
 env:
   # Base tool allowlist shared by both jobs. WebFetch is restricted to known
   # documentation domains to prevent exfiltration via outbound HTTP.
@@ -63,87 +62,22 @@ jobs:
       pull-requests: write # Needed to post review comments.
       issues: write        # Needed to file follow-up issues from a review.
       actions: read        # Needed to read CI check results on the PR.
-      id-token: write      # Required by claude-code-action for internal token management.
     steps:
-      - name: Find code snapshot
-        id: snapshot
-        # The pr-check.yml snapshot job uploads the PR code as an artifact on each push,
-        # named by PR number and head SHA. We look up that artifact here rather than
-        # checking out the fork directly, so the privileged job never executes untrusted
-        # code — only reads files that the unprivileged snapshot job already captured.
-        #
-        # PR number comes from different fields depending on the trigger:
-        #   pull_request_review_comment → github.event.pull_request.number (PR_NUMBER_PR)
-        #   issue_comment on a PR       → github.event.issue.number (PR_NUMBER_ISSUE)
-        run: |
-          # Artifact name format must match the upload in pr-check.yml snapshot job.
-          PR_NUMBER="${PR_NUMBER_PR:-$PR_NUMBER_ISSUE}"
-          WORKFLOW_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/pr-check.yml"
-          MAX_ATTEMPTS=8
-          SLEEP_SECONDS=15
-
-          # HEAD_SHA must be fetched via API because neither trigger event carries
-          # the PR head SHA directly in its payload.
-          HEAD_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')
-          ARTIFACT_NAME="pr-${PR_NUMBER}-code-${HEAD_SHA}"
-
-          for i in $(seq 1 $MAX_ATTEMPTS); do
-            RESULT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${ARTIFACT_NAME}&per_page=1" \
-              --jq '.artifacts[0] | select(.expired == false)')
-
-            if [ -n "$RESULT" ] && [ "$RESULT" != "null" ]; then
-              echo "run_id=$(echo "$RESULT" | jq -r '.workflow_run.id')" >> "$GITHUB_OUTPUT"
-              echo "artifact_name=${ARTIFACT_NAME}" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-
-            # If the snapshot job is still running, wait and retry.
-            # If it is not pending (failed, never ran, etc.), fail immediately.
-            BUCKET=$(gh pr checks "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-              --json name,bucket \
-              --jq '.[] | select(.name == "snapshot") | .bucket' 2>/dev/null || echo "")
-
-            if [ "$BUCKET" != "pending" ]; then
-              gh issue comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-                --body "No code snapshot is available for this PR. The snapshot job may not have run or may have failed — check the [PR checks workflow](${WORKFLOW_URL}) and re-trigger by commenting \`@claude\` once it completes."
-              exit 1
-            fi
-
-            if [ "$i" -lt "$MAX_ATTEMPTS" ]; then
-              echo "Snapshot job still running (attempt $i/$MAX_ATTEMPTS), waiting ${SLEEP_SECONDS}s..."
-              sleep $SLEEP_SECONDS
-            fi
-          done
-
-          gh issue comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-            --body "Timed out waiting for the code snapshot to be ready. The [PR checks workflow](${WORKFLOW_URL}) is taking longer than expected — please re-trigger by commenting \`@claude\` once it completes."
-          exit 1
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER_ISSUE: ${{ github.event.issue.number }}
-          PR_NUMBER_PR: ${{ github.event.pull_request.number }}
-
-      - uses: actions/download-artifact@v8
+      # Check out the default branch only. claude-code-action fetches the PR itself,
+      # and takes Claude's configuration from the base branch.
+      - uses: actions/checkout@v7
         with:
-          name: ${{ steps.snapshot.outputs.artifact_name }}
-          run-id: ${{ steps.snapshot.outputs.run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Initialize git repo for claude-code-action
-        run: |
-          # claude-code-action internally runs git fetch to resolve PR context,
-          # which requires a git repo with a configured remote. We initialize one
-          # from the artifact files and point the remote at the base repo so the
-          # fetch succeeds without touching the fork.
-          git init
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git add -A
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git commit -m "snapshot"
+          ref: ${{ github.event.repository.default_branch }}
 
       - uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Use the job token so that the permissions above apply. Without this the
+          # action uses the Claude app token, which can push to the repo.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Most PRs come from forks. The action still requires the commenter to have
+          # write access, and by default stops Claude from running code from PRs
+          # whose authors do not.
+          allow_fork_prs: "true"
           claude_args: |
             --allowedTools ${{ env.ALLOWED_TOOLS }}
