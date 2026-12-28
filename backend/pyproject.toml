@@ -53,7 +53,7 @@ dev = [
     "pytest-asyncio>=0.23.0",
     "pytest-cov>=6.1.1",
     "pytest-mock>=3.14.1",
-    # 0.17 changes the traces API that evaluate/ uses, so stay below it until ported.
+    # 0.17 changes the traces API that evaluate/ uses, stay below it until #405 is done.
     "langsmith[pytest]>=0.16.11,<0.17",
     "openevals>=0.1.2",
     "types-Flask>=1.1.6",
