@@ -16,6 +16,13 @@ jobs:
 
     runs-on: ubuntu-latest
 
+    env:
+      # The runner and the droplet use the same uv and Python versions.
+      UV_VERSION: "0.14.0"
+      UV_PYTHON: "3.13"
+      # Deployments leave out the dev dependencies.
+      UV_NO_DEV: "1"
+
     steps:
       - uses: actions/checkout@v7
 
@@ -31,14 +38,14 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: "backend/uv.lock"
-          version: "0.14.0"
+          version: ${{ env.UV_VERSION }}
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install "$UV_PYTHON"
         working-directory: backend
 
       - name: Sync backend dependencies
-        run: uv sync
+        run: uv sync --locked
         working-directory: backend
 
       - name: Build UI
@@ -74,17 +81,25 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           script: |
-            set -e
+            set -eo pipefail
             cd ${{ vars.REMOTE_APP_DIR }}/backend/
 
-            # Install uv (fast installer from Astral) if it isn't there
-            if ! command -v uv >/dev/null 2>&1; then
-              curl -LsSf https://astral.sh/uv/install.sh | sh
-              export PATH="$HOME/.local/bin:$PATH"
+            export PATH="$HOME/.local/bin:$PATH"
+
+            # Install the pinned uv, replacing any other version.
+            if [ "$(uv --version 2>/dev/null | awk '{print $2}')" != "${{ env.UV_VERSION }}" ]; then
+              curl -LsSf https://astral.sh/uv/${{ env.UV_VERSION }}/install.sh | sh
             fi
 
+            # Use a uv managed Python, not the system one, and move it to the
+            # latest patch release that this uv version knows about.
+            export UV_PYTHON="${{ env.UV_PYTHON }}"
+            export UV_PYTHON_PREFERENCE=only-managed
+            uv python install --upgrade "$UV_PYTHON"
+
             # Install exactly what uv.lock records, and fail if it is out of date.
-            uv sync --locked
+            # Compiling now keeps the workers from doing it at startup.
+            uv sync --locked --no-dev --compile-bytecode
 
             # Inject environment secrets
             sudo mkdir -p /etc/tenantfirstaid
@@ -124,3 +139,22 @@ jobs:
             sudo chown -R $USER:www-data ${{ vars.REMOTE_APP_DIR }}
             sudo systemctl restart ${{ vars.SERVICE_NAME }}
             sudo systemctl reload nginx
+
+            # Remove old Pythons and download caches to keep the droplet backups small.
+            df -h /
+            # Remove the uv managed Pythons that the .venv does not use.
+            keep="cpython-$(.venv/bin/python -c 'import platform; print(platform.python_version())')-"
+            for dir in "$(uv python dir)"/*; do
+              name="${dir##*/}"
+              # Skip the links that uv keeps for each minor version.
+              if [ -d "$dir" ] && [ ! -L "$dir" ] && [[ "$name" != "$keep"* ]]; then
+                uv python uninstall "$name"
+              fi
+            done
+            # The running service holds the uv cache lock, so --force is needed.
+            # Pruning keeps downloaded packages, so the next deploy can reuse them.
+            uv cache prune --force
+            rm -rf "$HOME/.cache/pip"
+            # Another apt process may hold the lock, which must not fail the deploy.
+            sudo apt-get clean || echo "Skipped apt-get clean."
+            df -h /
