@@ -199,8 +199,8 @@ class TestModelFamilyDispatch:
         ],
     )
     def test_unimplemented_family_raises(self, model_name):
-        # Refused rather than silently given another family's settings: 3.x and
-        # 4.x models have different tuning knobs/defaults, so 2.5's
+        # Refused rather than silently given another family's settings: other
+        # families have different tuning knobs/defaults, so 2.5's
         # thinking_budget does not apply, and unsupported models should not
         # silently reuse Helium's settings either.
         with patch.dict("os.environ", {"MODEL_NAME": model_name}, clear=True):

@@ -7,6 +7,7 @@ environment to reach.
 """
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, ClassVar, Mapping, Optional
 
 from google.oauth2 import service_account
@@ -174,9 +175,9 @@ class Gemini25ModelConfig(ModelConfig):
     Every value apart from ``MODEL_NAME`` is fixed in code, so the tuning is
     reproducible across deployments.
 
-    :attr:`thinking_budget` is here rather than on the base because 3.x and 4.x
-    express thinking as a discrete ``thinking_level``, so the field itself does
-    not survive the transition.
+    :attr:`thinking_budget` is here rather than on the base because later
+    families express thinking as a discrete ``thinking_level``, so the field
+    itself does not survive the transition.
     """
 
     MODEL_NAME_PREFIX: ClassVar[str] = "gemini-2.5-"
@@ -213,6 +214,15 @@ class Gemini25ModelConfig(ModelConfig):
         return {"thinking_budget": self.thinking_budget}
 
 
+class ThinkingLevel(StrEnum):
+    """Thinking depths ``ChatGoogleGenerativeAI`` accepts."""
+
+    MINIMAL = "minimal"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 @dataclass(frozen=True)
 class GeminiHeliumModelConfig(ModelConfig):
     """The Gemini Helium family, i.e. ``gemini-helium``.
@@ -226,7 +236,7 @@ class GeminiHeliumModelConfig(ModelConfig):
     MODEL_NAME_PREFIX: ClassVar[str] = "gemini-helium"
     """Matches ``gemini-helium`` and any hyphenated variants (e.g. ``gemini-helium-001``)."""
 
-    thinking_level: str
+    thinking_level: ThinkingLevel
     """Fixed at ``medium`` to balance interactive chat latency and legal accuracy."""
 
     @classmethod
@@ -235,9 +245,9 @@ class GeminiHeliumModelConfig(ModelConfig):
     ) -> "GeminiHeliumModelConfig":
         # TODO: Once langchain-google-genai adds Helium (not as of 2026-12-25), use its
         # defaults for temperature, top_p, max_tokens; keep safety_settings and
-        # thinking_level="medium".
+        # ThinkingLevel.MEDIUM.
         return cls(
-            thinking_level="medium",
+            thinking_level=ThinkingLevel.MEDIUM,
             model_name=model_name,
             show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
             safety_settings=dict(_SAFETY_SETTINGS_ALL_OFF),
