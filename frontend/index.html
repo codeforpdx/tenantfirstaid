@@ -24,7 +24,9 @@
           version: "1.0.0",
           sessionSampleRate: 100,
           sessionReplaySampleRate: 100,
-          defaultPrivacyLevel: "allow",
+          // Chats hold personal details, so replays and action names are masked.
+          defaultPrivacyLevel: "mask",
+          enablePrivacyForActionName: true,
           allowedTracingUrls: ["https://tenantfirstaid.com"],
         });
     </script>
