@@ -138,3 +138,13 @@ jobs:
             sudo chown -R $USER:www-data ${{ vars.REMOTE_APP_DIR }}
             sudo systemctl restart ${{ vars.SERVICE_NAME }}
             sudo systemctl reload nginx
+
+            # Clear download caches to keep the droplet backups small.
+            df -h /
+            # The running service holds the uv cache lock, so --force is needed.
+            # The .venv keeps its own links to the files, so it is unaffected.
+            uv cache clean --force
+            rm -rf "$HOME/.cache/pip"
+            # Another apt process may hold the lock, which must not fail the deploy.
+            sudo apt-get clean || echo "Skipped apt-get clean."
+            df -h /

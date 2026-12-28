@@ -199,6 +199,7 @@ flowchart TD
     UVSync --> WriteEnv["SSH: write /etc/tenantfirstaid/env<br/>(inject GitHub secrets as env vars)"]
     WriteEnv --> WriteCreds["SSH: write /etc/tenantfirstaid/google-service-account.json<br/>(GCP service account)"]
     WriteCreds --> Restart["SSH: systemctl restart tenantfirstaid-backend<br/>+ systemctl reload nginx"]
+    Restart --> Clean["SSH: clear uv, pip and apt caches<br/>(keeps droplet backups small)"]
 ```
 
 The deploy workflows set the uv and Python versions in `UV_VERSION` and `UV_PYTHON`. The droplet runs a Python that uv manages, so `apt` upgrades do not patch it. Each deployment installs the latest patch release known to the pinned uv, which means newer Python patches arrive when `UV_VERSION` is bumped.
