@@ -194,12 +194,14 @@ flowchart TD
     NodeSetup --> BuildUI["Build React frontend<br/>npm ci && npm run build"]
     BuildUI --> SCPBackend["Upload backend/ to droplet via SCP<br/>(replaces existing directory)"]
     SCPBackend --> SCPFrontend["Upload frontend/dist to droplet via SCP<br/>(appends — does not replace backend)"]
-    SCPFrontend --> UVInstall["SSH: install uv on droplet<br/>(skip if already present)"]
-    UVInstall --> UVSync["SSH: uv sync<br/>(install / update Python deps from lockfile)"]
+    SCPFrontend --> UVInstall["SSH: install uv on droplet<br/>(pinned version, with a uv managed Python)"]
+    UVInstall --> UVSync["SSH: uv sync --no-dev<br/>(install / update Python deps from lockfile)"]
     UVSync --> WriteEnv["SSH: write /etc/tenantfirstaid/env<br/>(inject GitHub secrets as env vars)"]
     WriteEnv --> WriteCreds["SSH: write /etc/tenantfirstaid/google-service-account.json<br/>(GCP service account)"]
     WriteCreds --> Restart["SSH: systemctl restart tenantfirstaid-backend<br/>+ systemctl reload nginx"]
 ```
+
+The deploy workflows set the uv and Python versions in `UV_VERSION` and `UV_PYTHON`. The droplet runs a Python that uv manages, so `apt` upgrades do not patch it. Each deployment installs the latest patch release known to the pinned uv, which means newer Python patches arrive when `UV_VERSION` is bumped.
 
 **Workflow files:**
 
