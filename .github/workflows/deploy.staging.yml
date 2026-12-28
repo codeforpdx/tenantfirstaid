@@ -139,8 +139,17 @@ jobs:
             sudo systemctl restart ${{ vars.SERVICE_NAME }}
             sudo systemctl reload nginx
 
-            # Clear download caches to keep the droplet backups small.
+            # Remove old Pythons and download caches to keep the droplet backups small.
             df -h /
+            # Remove the uv managed Pythons that the .venv does not use.
+            keep="cpython-$(.venv/bin/python -c 'import platform; print(platform.python_version())')-"
+            for dir in "$(uv python dir)"/*; do
+              name="${dir##*/}"
+              # Skip the links that uv keeps for each minor version.
+              if [ -d "$dir" ] && [ ! -L "$dir" ] && [[ "$name" != "$keep"* ]]; then
+                uv python uninstall "$name"
+              fi
+            done
             # The running service holds the uv cache lock, so --force is needed.
             # The .venv keeps its own links to the files, so it is unaffected.
             uv cache clean --force
