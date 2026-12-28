@@ -270,7 +270,7 @@ if [ -n "${usage_no_env:-}" ]; then
   export GOOGLE_CLOUD_LOCATION=global
   export GOOGLE_CLOUD_PROJECT=no-env-fake-google-cloud-project
   export GOOGLE_APPLICATION_CREDENTIALS=/nonexistent/no-env-fake-google-credentials.json
-  export MODEL_NAME=gemini-2.5-pro
+  export MODEL_NAME=gemini-helium
   export SHOW_MODEL_THINKING=true
   export VERTEX_AI_DATASTORE_LAWS=ci-placeholder-not-a-real-datastore
 fi

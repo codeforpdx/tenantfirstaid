@@ -18,7 +18,7 @@ graph TB
 
     subgraph "AI/ML Services"
         subgraph "LangChain"
-            Gemini[Google Gemini 2.5 Pro<br/>LLM]
+            Gemini[Google Gemini Helium<br/>LLM]
             RAG[Vertex AI RAG<br/>Document Retrieval]
             Corpus[RAG Corpus<br/>Oregon Housing Law]
         end

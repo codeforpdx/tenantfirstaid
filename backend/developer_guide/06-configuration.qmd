@@ -15,11 +15,12 @@ module-level singleton (`SINGLETON`). If `.env` is absent, `load_env_file()` log
 a warning and falls back to the ambient environment — the normal case in
 deployment, where secrets come from systemd rather than a file.
 
-`SINGLETON` is a flattened view over three readers, each addressable on its own
-without building the whole singleton: `GcpEnvironment.from_env()` in
-`google_auth.py` (project, location, credentials), `CorpusConfig.from_env()` in
-`datastores.py` (which datastores are configured), and `ModelConfig.from_env()`
-in `google_models.py` (which Gemini family, and its settings).
+`SINGLETON` composes three readers, each addressable on its own without building
+the whole singleton: `GcpEnvironment.from_env()` in `google_auth.py` (project,
+location, credentials), `CorpusConfig.from_env()` in `datastores.py` (which
+datastores are configured), and `ModelConfig.from_env()` in `google_models.py`
+(which Gemini family, and its settings). The model half stays whole, as
+`SINGLETON.MODEL`, because its fields differ between families.
 
 ### Required variables
 
@@ -50,9 +51,11 @@ RAG tools when present. The value may be a bare datastore ID or a full
 
 - `SHOW_MODEL_THINKING` (default `false`) — surface model reasoning as
   `ReasoningChunk` objects. Intended for staging only.
-- Model tuning is currently fixed in code for reproducible legal output:
-  temperature `0.1`, top-p `0.1`, max tokens `65535`, and a dynamic thinking
-  budget.
+- Model tuning is fixed per model family in `google_models.py`: max tokens
+  `65535` across families; Gemini Helium (`gemini-helium`) leaves temperature
+  and top-p at the model defaults with `thinking_level="medium"`, while Gemini
+  2.5 (`gemini-2.5-*`) pins temperature `0.1`, top-p `0.1`, and a dynamic
+  thinking budget (`-1`).
 
 ::: {.callout-warning}
 Safety filters are turned off so statutory discussion (eviction, harassment,

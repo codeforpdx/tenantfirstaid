@@ -24,7 +24,7 @@ flowchart TD
 - **Where does it run?** A single server ("droplet") hosted on [Digital Ocean](https://www.digitalocean.com/), a cloud provider. It serves both the website UI and the AI-powered backend.
 - **How often does it deploy?** Every time a change is merged into the `main` branch, the site updates automatically within a few minutes.
 - **Is there a staging environment?** Yes — a separate server mirrors production and is used for testing changes before they reach users. It is triggered manually by a maintainer.
-- **What AI service powers the chatbot?** Google's Gemini 2.5 Pro model via Google Cloud (Vertex AI), not the server itself.
+- **What AI service powers the chatbot?** Google's Gemini Helium model via Google Cloud (Vertex AI), not the server itself.
 
 ---
 
@@ -154,7 +154,7 @@ graph TB
     end
 
     subgraph "Google Cloud Platform"
-        Gemini["Gemini 2.5 Pro<br/>(LLM)"]
+        Gemini["Gemini Helium<br/>(LLM)"]
         VertexRAG["Vertex AI RAG<br/>(document retrieval)"]
     end
 
@@ -265,7 +265,7 @@ Secrets exist in two places:
 | `MAIL_SERVER` | SMTP server hostname | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/app.py](backend/tenantfirstaid/app.py) |
 | `SENDER_EMAIL` | Sender address for feedback emails | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/app.py](backend/tenantfirstaid/app.py), [backend/tenantfirstaid/feedback.py](backend/tenantfirstaid/feedback.py) |
 | `RECIPIENT_EMAIL` | Recipient address for feedback emails | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/feedback.py](backend/tenantfirstaid/feedback.py) |
-| `MODEL_NAME` | Gemini model identifier (e.g. `gemini-2.5-pro`) | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/google_models.py](backend/tenantfirstaid/google_models.py) |
+| `MODEL_NAME` | Gemini model identifier (e.g. `gemini-helium`) | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/google_models.py](backend/tenantfirstaid/google_models.py) |
 | `GOOGLE_CLOUD_PROJECT` | GCP project ID | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/google_auth.py](backend/tenantfirstaid/google_auth.py), [pr-check.yml](.github/workflows/pr-check.yml) |
 | `GOOGLE_CLOUD_LOCATION` | GCP region (e.g. `global`) | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/google_auth.py](backend/tenantfirstaid/google_auth.py) |
 | `VERTEX_AI_DATASTORE_LAWS` | Vertex AI Search datastore ID for the Oregon laws corpus. Can be a bare datastore ID or a full resource URI. Additional datastores follow the same `VERTEX_AI_DATASTORE_<NAME>` pattern and are picked up automatically. | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/datastores.py](backend/tenantfirstaid/datastores.py) |

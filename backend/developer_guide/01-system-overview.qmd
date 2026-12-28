@@ -26,7 +26,7 @@ graph TB
 
     subgraph "AI/ML Services"
         subgraph "LangChain"
-            Gemini[Google Gemini 2.5 Pro<br/>LLM]
+            Gemini[Google Gemini Helium<br/>LLM]
             RAG[Vertex AI RAG<br/>Document Retrieval]
             Corpus[RAG Corpus<br/>Oregon Housing Law]
         end
@@ -59,7 +59,7 @@ High-level system architecture — client, backend, AI/ML services, and infrastr
 
 - **Frontend** — React 19 + TypeScript + Vite + Tailwind CSS.
 - **Backend** — Flask API with LangChain agent orchestration.
-- **LLM** — Google Gemini 2.5 Pro via Vertex AI.
+- **LLM** — Google Gemini Helium via Vertex AI.
 - **Retrieval** — Vertex AI RAG (Vertex AI Search) with metadata filtering for
   jurisdiction-specific responses.
 - **Infrastructure** — Digital Ocean Droplet (Ubuntu 24.04) behind an Nginx

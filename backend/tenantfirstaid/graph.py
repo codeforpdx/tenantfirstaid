@@ -59,19 +59,10 @@ def _get_llm() -> ChatGoogleGenerativeAI:
             # Through SINGLETON.load_credentials() rather than a fresh
             # GcpEnvironment.from_env(), so the credentials, project and location
             # below all come from the one identity SINGLETON was built from.
-            creds = SINGLETON.load_credentials()
-            _llm = ChatGoogleGenerativeAI(
-                model=SINGLETON.MODEL_NAME,
-                max_tokens=SINGLETON.MAX_TOKENS,
-                credentials=creds,
+            _llm = SINGLETON.MODEL.build_llm(
+                credentials=SINGLETON.load_credentials(),
                 project=SINGLETON.GOOGLE_CLOUD_PROJECT,
                 location=SINGLETON.GOOGLE_CLOUD_LOCATION,
-                safety_settings=SINGLETON.SAFETY_SETTINGS,
-                temperature=SINGLETON.MODEL_TEMPERATURE,
-                top_p=SINGLETON.TOP_P,
-                seed=0,
-                thinking_budget=SINGLETON.THINKING_BUDGET,
-                include_thoughts=SINGLETON.SHOW_MODEL_THINKING,
             )
         return _llm
 

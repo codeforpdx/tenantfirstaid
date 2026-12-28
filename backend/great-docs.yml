@@ -268,6 +268,9 @@ reference:
           include_inherited: true
         - name: google_models.Gemini25ModelConfig
           include_inherited: true
+        - google_models.ThinkingLevel
+        - name: google_models.GeminiHeliumModelConfig
+          include_inherited: true
 
     - title: "Config · Application"
       desc: The import-time singleton composing both halves.
