@@ -30,6 +30,10 @@ jobs:
     env:
       # Fail instead of downloading a Python other than the image's.
       UV_PYTHON_DOWNLOADS: never
+      # A fixed path for actions/cache. It is on a different filesystem from the
+      # workspace, so uv has to copy rather than hardlink.
+      UV_CACHE_DIR: /tmp/uv-cache
+      UV_LINK_MODE: copy
       GOOGLE_CLOUD_LOCATION: global
       MODEL_NAME: gemini-helium
       SHOW_MODEL_THINKING: true
@@ -41,6 +45,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      - name: Cache uv downloads
+        uses: actions/cache@v6
+        with:
+          path: /tmp/uv-cache
+          key: uv-backend-trixie-py3.13-${{ hashFiles('backend/uv.lock') }}
+          restore-keys: uv-backend-trixie-py3.13-
 
       - name: Sync dependencies
         run: uv sync --dev
@@ -79,6 +90,10 @@ jobs:
       - name: Run additional tests that require repo secrets
         if: env.PR_FROM_FORK != 'true'
         run: uv run pytest -v -s -m "require_repo_secrets" --cov --cov-append --cov-report term-missing
+
+      # Keep the cache small by dropping what is quick to download again.
+      - name: Prune uv cache
+        run: uv cache prune --ci
 
   frontend-build:
     runs-on: ubuntu-latest
