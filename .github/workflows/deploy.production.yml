@@ -85,8 +85,8 @@ jobs:
               export PATH="$HOME/.local/bin:$PATH"
             fi
 
-            # Sync dependencies directly from pyproject.toml
-            uv sync
+            # Install exactly what uv.lock records, and fail if it is out of date.
+            uv sync --locked
 
             # Inject environment secrets
             sudo mkdir -p /etc/tenantfirstaid

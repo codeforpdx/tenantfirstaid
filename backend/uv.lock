@@ -18,6 +18,7 @@ exclude-newer-span = "P1W"
 constraints = [
     { name = "langgraph-api", specifier = ">=0.18.9" },
     { name = "langgraph-sdk", specifier = ">=0.4.16" },
+    { name = "langsmith", specifier = ">=0.16.11" },
     { name = "pypdf", specifier = ">=7.2.0" },
     { name = "svglib", specifier = ">=2.5.0" },
 ]

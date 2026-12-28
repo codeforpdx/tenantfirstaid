@@ -98,11 +98,15 @@ show_missing = true
 
 [tool.uv]
 exclude-newer = "1 week"
+# Fail on an older uv, such as one already installed on a server, instead of
+# continuing with it. Keep in step with the version pinned in CI, mise and Docker.
+required-version = ">=0.14.0"
 # Security floors for transitive dependencies. The langgraph and langsmith floors
 # are the first releases that replace the vulnerable orjson with meteorjson.
 constraint-dependencies = [
     "langgraph-api>=0.18.9",
     "langgraph-sdk>=0.4.16",
+    "langsmith>=0.16.11",
     "pypdf>=7.2.0",
     "svglib>=2.5.0",
 ]
