@@ -41,7 +41,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
 
       - name: Set up Python
-        run: uv python install
+        run: uv python install "$UV_PYTHON"
         working-directory: backend
 
       - name: Sync backend dependencies
@@ -151,8 +151,8 @@ jobs:
               fi
             done
             # The running service holds the uv cache lock, so --force is needed.
-            # The .venv keeps its own links to the files, so it is unaffected.
-            uv cache clean --force
+            # Pruning keeps downloaded packages, so the next deploy can reuse them.
+            uv cache prune --force
             rm -rf "$HOME/.cache/pip"
             # Another apt process may hold the lock, which must not fail the deploy.
             sudo apt-get clean || echo "Skipped apt-get clean."
