@@ -5,7 +5,7 @@ ARG PORT=5001
 # -----------------------------------------------
 # base: common environment and UV configuration
 # -----------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.13.17-python3.13-trixie-slim@sha256:a6ced85b17bc59dd6655cccf3f5eaff122a447d3b5f8386cc16250e0721421ce AS base
+FROM ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6 AS base
 
 WORKDIR /app
 
@@ -33,7 +33,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # -----------------------------------------------
 # runtime: lean production image
 # -----------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.13.17-python3.13-trixie-slim@sha256:a6ced85b17bc59dd6655cccf3f5eaff122a447d3b5f8386cc16250e0721421ce AS runtime
+FROM ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6 AS runtime
 
 ARG PORT
 ENV PORT=${PORT}
@@ -58,7 +58,7 @@ CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT} --workers 2 --threads 4 tenant
 # -----------------------------------------------
 # ci: full dev environment for running checks
 # -----------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.13.17-python3.13-trixie-slim@sha256:a6ced85b17bc59dd6655cccf3f5eaff122a447d3b5f8386cc16250e0721421ce AS ci
+FROM ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6 AS ci
 
 WORKDIR /app
 
