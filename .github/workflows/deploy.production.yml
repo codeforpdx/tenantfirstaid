@@ -21,7 +21,7 @@ jobs:
     env:
       # The runner and the droplet use the same uv and Python versions.
       UV_VERSION: "0.14.0"
-      UV_PYTHON: "3.12"
+      UV_PYTHON: "3.13"
       # Deployments leave out the dev dependencies.
       UV_NO_DEV: "1"
 
