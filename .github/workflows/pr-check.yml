@@ -54,7 +54,7 @@ jobs:
           key: uv-wheels-trixie-py3.13-${{ hashFiles('backend/uv.lock') }}
 
       - name: Sync dependencies
-        run: uv sync --dev
+        run: uv sync --locked --dev
 
       - name: Run formatter checks
         run: uv run ruff format --check
@@ -123,7 +123,7 @@ jobs:
         working-directory: backend
 
       - name: Sync backend dependencies
-        run: uv sync
+        run: uv sync --locked
         working-directory: backend
 
       - name: Install dependencies
