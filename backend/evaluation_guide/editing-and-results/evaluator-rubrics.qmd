@@ -69,6 +69,7 @@ Does the response hedge on settled law?
 - Examples of what counts, and what doesn't, make the judge more accurate.
 - Keep the list short. One wrong flag lowers the whole score, so every extra question
   adds a chance of a false alarm.
+- Each score must be 1.0, 0.5 or 0.0. Any other value stops the run with an error.
 - Keep the option names. Renaming them can change the scores.
 - A question whose options are `Yes` and `No` is asked as a yes-or-no question. The judge
   reads only the question text, not the descriptions after `Yes` and `No`, so put

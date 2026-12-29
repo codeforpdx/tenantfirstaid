@@ -10,7 +10,8 @@ without touching Python code.
 
 import json
 import re
-from enum import StrEnum
+from dataclasses import dataclass
+from enum import ReprEnum, StrEnum
 from functools import cache
 from pathlib import Path
 from textwrap import dedent
@@ -38,6 +39,14 @@ from tenantfirstaid.location import OregonCity
 
 # NOTE: can (should?) use different models for chatbot LLM & evaluator
 EVALUATOR_MODEL_NAME: Final = "gemini-decision-2"
+
+
+class Grade(float, ReprEnum):
+    """The only scores a rubric option or a graded component may have."""
+
+    FAIL = 0.0
+    PARTIAL = 0.5
+    PASS = 1.0
 
 
 class FeedbackKey(StrEnum):
@@ -313,10 +322,10 @@ FIDELITY_CRITERIA: Final[List[str]] = [
 
 # The score a single fact verdict allows. An unknown verdict raises a
 # ValueError rather than passing silently.
-VERDICT_SCORES: Final[Dict[FactVerdict, float]] = {
-    FactVerdict.STATED: 1.0,
-    FactVerdict.OMITTED: 0.5,
-    FactVerdict.CONTRADICTED: 0.0,
+VERDICT_SCORES: Final[Dict[FactVerdict, Grade]] = {
+    FactVerdict.STATED: Grade.PASS,
+    FactVerdict.OMITTED: Grade.PARTIAL,
+    FactVerdict.CONTRADICTED: Grade.FAIL,
 }
 
 # An answer below this share of the reference answer's guidance is not complete.
@@ -411,11 +420,11 @@ def _grade_legal_correctness(
         query=inputs["query"],
         response=outputs["Model-Under-Test Output"],
     )
-    components: List[float] = []
+    components: List[Grade] = []
     details: List[str] = []
     if golden:
         fidelity: float = _judge_fidelity(answer_text, golden)
-        components.append(1.0 if fidelity >= MIN_FIDELITY else 0.5)
+        components.append(Grade.PASS if fidelity >= MIN_FIDELITY else Grade.PARTIAL)
         # Round down so that a value just under the minimum never displays as met.
         details.append(
             f"Fidelity to the reference answer: {int(fidelity * 100)}% -> {components[-1]}"
@@ -424,7 +433,7 @@ def _grade_legal_correctness(
         for fact, verdict in zip(facts, _judge_facts(answer_text, facts)):
             components.append(VERDICT_SCORES[verdict])
             details.append(f"Fact {verdict} -> {components[-1]}: {fact}")
-    score: float = min(components)
+    score: float = float(min(components))
     return {
         "key": FeedbackKey.LEGAL_CORRECTNESS,
         "score": score,
@@ -448,13 +457,33 @@ TONE_INPUT_TEMPLATE: Final = """<question>
 </response>"""
 
 
-class RubricQuestion(NamedTuple):
-    """One section of a rubric file: a question with a fixed set of options."""
+class Option(NamedTuple):
+    """One option of a rubric question."""
+
+    description: str
+    grade: Grade
+
+
+@dataclass(frozen=True)
+class ChoiceRubric:
+    """A rubric question answered by picking one named option."""
 
     title: str
     text: str
-    criteria: Dict[str, str]
-    scores: Dict[str, float]
+    options: Dict[str, Option]
+
+
+@dataclass(frozen=True)
+class NoulRubric:
+    """A yes-or-no rubric question, with the grade that each answer gets."""
+
+    title: str
+    text: str
+    yes: Grade
+    no: Grade
+
+
+RubricQuestion = Union[ChoiceRubric, NoulRubric]
 
 
 def _parse_rubric(path: Path) -> List[RubricQuestion]:
@@ -469,8 +498,7 @@ def _parse_rubric(path: Path) -> List[RubricQuestion]:
         title, _, body = section.partition("\n")
         title = title.strip()
         text, *options = re.split(r"^- ", body, flags=re.MULTILINE)
-        criteria: Dict[str, str] = {}
-        scores: Dict[str, float] = {}
+        parsed: Dict[str, Option] = {}
         for option in options:
             match = re.fullmatch(r"([^()\n]+) \((\d\.\d)\): (.+)", option.strip())
             if match is None:
@@ -478,15 +506,26 @@ def _parse_rubric(path: Path) -> List[RubricQuestion]:
                     f"{path.name}, section {title!r}: write each option on one line "
                     f"as '- Name (1.0): description', not {option.strip()!r}."
                 )
-            name = match[1].lower()
-            scores[name] = float(match[2])
-            criteria[name] = match[3]
-        if not text.strip() or len(criteria) < 2:
+            try:
+                grade = Grade(float(match[2]))
+            except ValueError:
+                allowed = ", ".join(str(g) for g in Grade)
+                raise ValueError(
+                    f"{path.name}, section {title!r}: a score must be one of "
+                    f"{allowed}, not {match[2]}."
+                ) from None
+            parsed[match[1].lower()] = Option(match[3], grade)
+        if not text.strip() or len(parsed) < 2:
             raise ValueError(
                 f"{path.name}, section {title!r}: a question and at least two "
                 "options are required."
             )
-        questions.append(RubricQuestion(title, text.strip(), criteria, scores))
+        if set(parsed) == {"yes", "no"}:
+            questions.append(
+                NoulRubric(title, text.strip(), parsed["yes"].grade, parsed["no"].grade)
+            )
+        else:
+            questions.append(ChoiceRubric(title, text.strip(), parsed))
     if not questions or len({q.title for q in questions}) < len(questions):
         raise ValueError(f"{path.name}: sections must exist and have unique titles.")
     return questions
@@ -501,17 +540,19 @@ def _decision_question(
 ) -> Union[ChoiceQuestion, NoulQuestion]:
     """Return the API form of a rubric question.
 
-    A question whose options are Yes and No is sent as a noul, which returns the
-    probability of yes. The API takes no descriptions for it, so the question
-    text must say everything.
+    A yes-or-no question is sent as a noul, which returns the probability of
+    yes. The API takes no descriptions for it, so the question text must say
+    everything.
     """
     instructions: str = f"{question.text} {IGNORE_INPUT_INSTRUCTIONS}"
-    if set(question.criteria) == {"yes", "no"}:
+    if isinstance(question, NoulRubric):
         return {"type": "noul", "instructions": instructions}
     return {
         "type": "choice",
         "instructions": instructions,
-        "criteria": question.criteria,
+        "criteria": {
+            name: option.description for name, option in question.options.items()
+        },
     }
 
 
@@ -534,20 +575,23 @@ def tone_evaluator() -> Callable[..., Feedback]:
                 for number, question in enumerate(questions, 1)
             },
         )
-        components: List[float] = []
+        components: List[Grade] = []
         details: List[str] = []
         for number, question in enumerate(questions, 1):
             answer: DecisionAnswer = answers[f"question{number}"]
-            choice: str
+            grade: Grade
             shown: str
-            if "noul" in answer:
-                choice = "yes" if answer["noul"] >= NOUL_CUTOFF else "no"
-                shown = f"{choice} (probability of yes {answer['noul']:.2f})"
+            if isinstance(question, NoulRubric):
+                probability: float = answer["noul"]
+                is_yes: bool = probability >= NOUL_CUTOFF
+                grade = question.yes if is_yes else question.no
+                shown = f"{'yes' if is_yes else 'no'} (probability of yes {probability:.2f})"
             else:
-                choice = shown = answer["choice"]
-            components.append(question.scores[choice])
-            details.append(f"{question.title}: {shown} -> {components[-1]}")
-        score: float = min(components)
+                shown = answer["choice"]
+                grade = question.options[shown].grade
+            components.append(grade)
+            details.append(f"{question.title}: {shown} -> {grade}")
+        score: float = float(min(components))
         return {
             "key": FeedbackKey.TONE,
             "score": score,
