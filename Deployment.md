@@ -564,7 +564,17 @@ The Gunicorn service on each server is instrumented with DataDog for log collect
 
 Tracing comes from the `ddtrace` package, which the backend depends on, so its version is set by [`backend/uv.lock`](backend/uv.lock) and updates with each deploy. It loads when `ENV` is set to anything other than `dev` (see [`backend/tenantfirstaid/__init__.py`](backend/tenantfirstaid/__init__.py)).
 
-> **Privacy note**: DataDog's LLM Observability and Exception Replay upload chat content, and both can be switched on from the DataDog UI. The app therefore turns off them and ddtrace's remote configuration when it loads ddtrace, so ddtrace settings such as sampling rates cannot be changed from the UI.
+#### Tracing and privacy
+
+Some `ddtrace` features upload what users type. [`backend/tenantfirstaid/tracing.py`](backend/tenantfirstaid/tracing.py) keeps them off and removes error messages and stacks from traces, so errors in Datadog show only their type and where they happened. `ddtrace` settings such as sampling rates cannot be changed from the Datadog UI.
+
+The limits of this:
+
+- A Datadog fleet-managed `application_monitoring.yaml` ranks above the app's settings. If it turns on one of these features, the app does not load `ddtrace` and logs why. The deploy log warns if such a file exists.
+- If the app does not load `ddtrace`, the server's Datadog injector is expected not to load its own, because the app has `ddtrace` installed. This has not been verified, and an injected copy would not have these protections.
+- Only the features listed in `tracing.py` have been considered. Check the list, and the traces, when upgrading `ddtrace`.
+- The fleet check and the error removal use `ddtrace` internals, which an upgrade could change. `tests/test_tracing.py` covers both.
+- The server's Datadog agent and injector are set up by hand and are not described in this repository.
 
 The DataDog agent and its API key are configured directly on the server by a server admin and are not stored in this repository or the CI pipeline.
 

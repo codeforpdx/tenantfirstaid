@@ -137,6 +137,12 @@ jobs:
             EOF
             chmod 640 /etc/tenantfirstaid/google-service-account.json
 
+            # Server settings belong in this repository. Warn about Datadog's
+            # managed config, which can override the app's tracing settings.
+            if sudo find /etc/datadog-agent/managed -name application_monitoring.yaml 2>/dev/null | grep -q .; then
+              echo "WARNING: Datadog fleet config found. See 'Tracing and privacy' in Deployment.md."
+            fi
+
             # Ownership, restart, reload
             sudo chown -R $USER:www-data ${{ vars.REMOTE_APP_DIR }}
             sudo systemctl restart ${{ vars.SERVICE_NAME }}
