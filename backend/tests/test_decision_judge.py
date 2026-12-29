@@ -1,5 +1,6 @@
 """Tests for the decision-model judge in evaluate/langsmith_evaluators.py."""
 
+from typing import Any, Callable, Dict, Iterator
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,18 +8,18 @@ import requests
 
 import evaluate.langsmith_evaluators as ev
 
-URL = (
+URL: str = (
     "https://aiplatform.googleapis.com/v1beta1/projects/proj/locations/global/decisions"
 )
 
 
-def _response(payload):
+def _response(payload: Dict[str, Any]) -> MagicMock:
     response = MagicMock()
     response.json.return_value = payload
     return response
 
 
-def _answer(score):
+def _answer(score: float) -> Dict[str, Any]:
     return {
         "answers": {
             "rubric": {
@@ -32,7 +33,7 @@ def _answer(score):
 
 
 @pytest.fixture(autouse=True)
-def _clear_caches():
+def _clear_caches() -> Iterator[None]:
     cached = (
         ev.legal_correctness_evaluator,
         ev.tone_evaluator,
@@ -45,7 +46,7 @@ def _clear_caches():
         factory.cache_clear()
 
 
-def _call(evaluator):
+def _call(evaluator: Callable[..., ev.Feedback]) -> ev.Feedback:
     return evaluator(
         inputs={"query": "QUERY-TEXT"},
         outputs={
@@ -56,11 +57,11 @@ def _call(evaluator):
     )
 
 
-def test_model_name():
+def test_model_name() -> None:
     assert ev.EVALUATOR_MODEL_NAME == "gemini-decision-2"
 
 
-def test_request_and_normalized_score():
+def test_request_and_normalized_score() -> None:
     session = MagicMock()
     session.post.return_value = _response(_answer(1.5))
 
@@ -91,7 +92,7 @@ def test_request_and_normalized_score():
     assert rubric_text in question["instructions"]
 
 
-def test_http_error_propagates():
+def test_http_error_propagates() -> None:
     session = MagicMock()
     session.post.return_value.raise_for_status.side_effect = requests.HTTPError("429")
 
@@ -100,7 +101,7 @@ def test_http_error_propagates():
             _call(ev.tone_evaluator())
 
 
-def test_blocked_input_raises_with_reason():
+def test_blocked_input_raises_with_reason() -> None:
     session = MagicMock()
     session.post.return_value = _response(
         {"prompt_feedback": {"block_reason": "safety"}}
@@ -111,7 +112,7 @@ def test_blocked_input_raises_with_reason():
             _call(ev.tone_evaluator())
 
 
-def test_session_uses_project_credentials_and_retries_posts():
+def test_session_uses_project_credentials_and_retries_posts() -> None:
     gcp = MagicMock()
     gcp.project = "proj"
     ev._decision_session.cache_clear()

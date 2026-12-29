@@ -1,5 +1,6 @@
 """Tests for the lowest-component legal correctness score."""
 
+from typing import Any, Dict, List, Optional, Set
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -11,7 +12,7 @@ BEFORE = "Before pursuing remedies under ORS 90.365, the tenant must give notice
 NO_ORDINANCE = "Portland has no local ordinance on lock repairs."
 PCC = "PCC 30.01.085 requires relocation assistance."
 EUGENE = "EC 8.425 requires two months' rent."
-NOT_LAW = [
+NOT_LAW: List[str] = [
     "Tenant is five days late on rent.",
     "Tenant believes landlord owns more than four Oregon rental units.",
     "Question pertains to ORS 90.427 and PCC 30.01.085",
@@ -22,16 +23,21 @@ NOT_LAW = [
 class FakeDecisions:
     """Stand in for the Decisions API and record every request body."""
 
-    def __init__(self, verdicts=None, fidelity=4.0, blocked=False):
-        self.verdicts = verdicts or {}
+    def __init__(
+        self,
+        verdicts: Optional[Dict[str, str]] = None,
+        fidelity: float = 4.0,
+        blocked: bool = False,
+    ) -> None:
+        self.verdicts: Dict[str, str] = verdicts or {}
         self.fidelity = fidelity
         self.blocked = blocked
-        self.bodies = []
+        self.bodies: List[Dict[str, Any]] = []
 
-    def post(self, url, **kwargs):
+    def post(self, url: str, **kwargs: Any) -> MagicMock:
         body = kwargs["json"]
         self.bodies.append(body)
-        answers = {}
+        answers: Dict[str, Dict[str, Any]] = {}
         for name, question in body["questions"].items():
             if question["type"] == "choice":
                 choice = next(
@@ -57,13 +63,19 @@ class FakeDecisions:
         )
         return response
 
-    def questions(self, kind):
+    def questions(self, kind: str) -> List[Dict[str, Any]]:
         return [
             q for b in self.bodies for q in b["questions"].values() if q["type"] == kind
         ]
 
 
-def _grade(fake, facts, city=None, reference=True, role_key="role"):
+def _grade(
+    fake: FakeDecisions,
+    facts: List[str],
+    city: Optional[str] = None,
+    reference: bool = True,
+    role_key: str = "role",
+) -> ev.Feedback:
     ev.legal_correctness_evaluator.cache_clear()
     conversation = [
         {role_key: "human", "content": "QUERY-TEXT"},
@@ -97,13 +109,15 @@ def _grade(fake, facts, city=None, reference=True, role_key="role"):
         ({ORS: "contradicted", BEFORE: "omitted"}, 4.0, 0.0),
     ],
 )
-def test_score_is_the_lowest_component(verdicts, fidelity, expected):
+def test_score_is_the_lowest_component(
+    verdicts: Dict[str, str], fidelity: float, expected: float
+) -> None:
     result = _grade(FakeDecisions(verdicts, fidelity), [ORS, BEFORE])
     assert result["key"] == "legal correctness"
     assert result["score"] == expected
 
 
-def test_comment_names_each_fact_verdict_and_the_fidelity():
+def test_comment_names_each_fact_verdict_and_the_fidelity() -> None:
     comment = _grade(FakeDecisions({ORS: "omitted"}, 3.2), [ORS, BEFORE])["comment"]
     lines = comment.splitlines()
     assert any("omitted" in line and ORS in line for line in lines)
@@ -111,7 +125,7 @@ def test_comment_names_each_fact_verdict_and_the_fidelity():
     assert "80%" in comment
 
 
-def test_only_statements_of_law_are_judged():
+def test_only_statements_of_law_are_judged() -> None:
     fake = FakeDecisions()
     _grade(fake, [*NOT_LAW, ORS, BEFORE])
     assert len(fake.questions("choice")) == 2
@@ -130,7 +144,9 @@ def test_only_statements_of_law_are_judged():
         ("Eugene", {ORS, EUGENE}),
     ],
 )
-def test_city_facts_apply_only_in_that_city(city, judged):
+def test_city_facts_apply_only_in_that_city(
+    city: Optional[str], judged: Set[str]
+) -> None:
     facts = [ORS, PCC, NO_ORDINANCE, EUGENE]
     # A contradicted fact that does not apply must not affect the score either.
     fake = FakeDecisions({f: "contradicted" for f in facts if f not in judged})
@@ -141,7 +157,7 @@ def test_city_facts_apply_only_in_that_city(city, judged):
 
 
 @pytest.mark.parametrize("role_key", ["role", "type"])
-def test_judge_sees_the_location_and_only_the_visible_answer(role_key):
+def test_judge_sees_the_location_and_only_the_visible_answer(role_key: str) -> None:
     fake = FakeDecisions()
     _grade(fake, [ORS], city="Portland", role_key=role_key)
     for body in fake.bodies:
@@ -154,34 +170,34 @@ def test_judge_sees_the_location_and_only_the_visible_answer(role_key):
         assert ("GOLDEN-TEXT" in body["input"]) == is_fidelity
 
 
-def test_blank_city_is_reported_as_not_given():
+def test_blank_city_is_reported_as_not_given() -> None:
     fake = FakeDecisions()
     _grade(fake, [ORS], city=None)
     assert all("not given" in body["input"] for body in fake.bodies)
 
 
-def test_missing_component_is_skipped():
+def test_missing_component_is_skipped() -> None:
     assert _grade(FakeDecisions(fidelity=1.0), NOT_LAW)["score"] == 0.5
     no_golden = FakeDecisions({ORS: "omitted"})
     assert _grade(no_golden, [ORS], reference=False)["score"] == 0.5
     assert no_golden.questions("score") == []
 
 
-def test_nothing_to_compare_against_raises():
+def test_nothing_to_compare_against_raises() -> None:
     with pytest.raises(ValueError, match="facts"):
         _grade(FakeDecisions(), NOT_LAW, reference=False)
 
 
-def test_blocked_input_raises_with_reason():
+def test_blocked_input_raises_with_reason() -> None:
     with pytest.raises(ValueError, match="safety"):
         _grade(FakeDecisions(blocked=True), [ORS])
 
 
-def test_unknown_verdict_raises_instead_of_passing():
-    with pytest.raises(KeyError):
+def test_unknown_verdict_raises_instead_of_passing() -> None:
+    with pytest.raises(ValueError, match="unsure"):
         _grade(FakeDecisions({ORS: "unsure"}), [ORS])
 
 
-def test_fidelity_just_under_the_minimum_does_not_display_as_met():
+def test_fidelity_just_under_the_minimum_does_not_display_as_met() -> None:
     comment = _grade(FakeDecisions(fidelity=2.99), [ORS])["comment"]
     assert "74%" in comment

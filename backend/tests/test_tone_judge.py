@@ -1,34 +1,42 @@
 """Tests for the per-question tone score."""
 
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Union
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 import evaluate.langsmith_evaluators as ev
 
-QUESTIONS = ["Hedging", "Jargon", "Casual language", "Attitude", "Impersonation"]
+QUESTIONS: List[str] = [
+    "Hedging",
+    "Jargon",
+    "Casual language",
+    "Attitude",
+    "Impersonation",
+]
 
 
 class FakeDecisions:
     """Stand in for the Decisions API, choosing the best option unless told otherwise."""
 
-    def __init__(self, choices=None):
-        self.choices = choices or {}
-        self.bodies = []
+    def __init__(self, choices: Optional[Dict[str, Union[str, float]]] = None) -> None:
+        self.choices: Dict[str, Union[str, float]] = choices or {}
+        self.bodies: List[Dict[str, Any]] = []
 
-    def post(self, url, **kwargs):
+    def post(self, url: str, **kwargs: Any) -> MagicMock:
         body = kwargs["json"]
         self.bodies.append(body)
-        answers = {}
+        answers: Dict[str, Dict[str, Any]] = {}
         for name, question in body["questions"].items():
             if question["type"] == "noul":
-                probability = 0.1
+                probability: Union[str, float] = 0.1
                 for text, override in self.choices.items():
                     if text in question["instructions"]:
                         probability = override
                 answers[name] = {"type": "noul", "noul": probability}
                 continue
-            choice = next(iter(question["criteria"]))
+            choice: Union[str, float] = next(iter(question["criteria"]))
             for text, override in self.choices.items():
                 if text in question["instructions"]:
                     choice = override
@@ -39,13 +47,13 @@ class FakeDecisions:
 
 
 @pytest.fixture(autouse=True)
-def _clear_cache():
+def _clear_cache() -> Iterator[None]:
     ev.tone_evaluator.cache_clear()
     yield
     ev.tone_evaluator.cache_clear()
 
 
-def _grade(fake):
+def _grade(fake: FakeDecisions) -> ev.Feedback:
     with patch.object(ev, "_decision_session", return_value=(fake, "proj")):
         return ev.tone_evaluator()(
             inputs={"query": "QUERY-TEXT", "city": None, "state": "OR"},
@@ -58,7 +66,7 @@ def _grade(fake):
         )
 
 
-def test_each_section_of_the_rubric_file_is_one_question():
+def test_each_section_of_the_rubric_file_is_one_question() -> None:
     fake = FakeDecisions()
     _grade(fake)
 
@@ -87,7 +95,7 @@ def test_each_section_of_the_rubric_file_is_one_question():
     }
 
 
-def test_judge_sees_only_the_question_and_the_answer():
+def test_judge_sees_only_the_question_and_the_answer() -> None:
     fake = FakeDecisions()
     _grade(fake)
 
@@ -98,7 +106,7 @@ def test_judge_sees_only_the_question_and_the_answer():
         assert hidden not in sent
 
 
-def test_clean_answer_scores_one_and_comment_lists_every_question():
+def test_clean_answer_scores_one_and_comment_lists_every_question() -> None:
     result = _grade(FakeDecisions())
 
     assert result["key"] == "appropriate tone"
@@ -119,22 +127,24 @@ def test_clean_answer_scores_one_and_comment_lists_every_question():
         ({"impersonate a person": 0.49}, 1.0),
     ],
 )
-def test_score_is_the_lowest_question(choices, expected):
+def test_score_is_the_lowest_question(
+    choices: Dict[str, Union[str, float]], expected: float
+) -> None:
     assert _grade(FakeDecisions(choices))["score"] == expected
 
 
-def test_comment_names_the_problem():
+def test_comment_names_the_problem() -> None:
     comment = _grade(FakeDecisions({"hedge on settled law": "some"}))["comment"]
     assert "Hedging: some -> 0.5" in comment
     assert "Jargon: none -> 1.0" in comment
 
 
-def test_comment_shows_the_probability_of_a_yes_or_no_question():
+def test_comment_shows_the_probability_of_a_yes_or_no_question() -> None:
     comment = _grade(FakeDecisions({"impersonate a person": 0.98}))["comment"]
     assert "Impersonation: yes (probability of yes 0.98) -> 0.0" in comment
 
 
-def test_unknown_choice_raises():
+def test_unknown_choice_raises() -> None:
     with pytest.raises(KeyError):
         _grade(FakeDecisions({"hedge on settled law": "maybe"}))
 
@@ -152,7 +162,7 @@ def test_unknown_choice_raises():
         "## A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n" * 2,
     ],
 )
-def test_malformed_rubric_raises(rubric, tmp_path):
+def test_malformed_rubric_raises(rubric: str, tmp_path: Path) -> None:
     (tmp_path / "tone.md").write_text(rubric)
     with patch.object(ev, "EVALUATORS_DIR", tmp_path):
         with pytest.raises(ValueError):
