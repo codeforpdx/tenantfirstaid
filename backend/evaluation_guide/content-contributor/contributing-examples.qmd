@@ -41,7 +41,7 @@ A single test case stored as one line in
 {
   "facts": [
     "ORS 90.322 requires 24 hours written notice before entry for non-emergency inspections",
-    "Landlord must enter at a reasonable time"
+    "ORS 90.322 allows the landlord to enter only at reasonable times"
   ],
   "reference_conversation": [
     {
