@@ -71,8 +71,8 @@ Example output:
   +++ right/outputs
   @@ -3,7 +3,7 @@
        "facts": [
-  -      "ORS 90.365 allows rent reduction after 7 days notice",
-  +      "ORS 90.365 allows rent reduction after 7 days written notice",
+  -      "ORS 90.365 lets a tenant recover damages for reduced rental value if the landlord intentionally or negligently fails to supply an essential service, such as heat, after notice and a reasonable time to fix it",
+  +      "ORS 90.365 lets a tenant recover damages for reduced rental value if the landlord intentionally or negligently fails to supply an essential service, such as heat, after written notice and a reasonable time to fix it",
          "Landlord must repair within reasonable time"
        ],
 > scenario_id=18

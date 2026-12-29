@@ -56,7 +56,7 @@ maintainer know when you've made changes so someone knows to pull.
   "outputs": {
     "facts": [
       "Landlord has failed to repair heating for 14 days",
-      "ORS 90.365 allows rent reduction after 7 days written notice"
+      "ORS 90.365 lets a tenant recover damages for reduced rental value if the landlord intentionally or negligently fails to supply an essential service, such as heat, after written notice and a reasonable time to fix it"
     ],
     "reference_conversation": [
       { "role": "human", "content": "My landlord hasn't fixed my heat for two weeks — what can I do?" },
@@ -96,7 +96,7 @@ The `facts` list is used by the legal correctness evaluator. Each fact should be
 - Something a complete answer must say. Leaving out any legal fact lowers the score.
 
 Example of a **good** fact:
-`"ORS 90.365 allows rent reduction after 7 days written notice of the repair needed"`
+`"ORS 90.365 lets a tenant recover damages for reduced rental value if the landlord intentionally or negligently fails to supply an essential service, such as heat, after written notice and a reasonable time to fix it"`
 
 Example of a **weak** fact: `"Tenant has some rights about repairs"`
 
