@@ -15,7 +15,7 @@ uv = "0.14.0"
 [env]
 # Let uv own the Python interpreter (as the uv python3.15 base image does), so
 # `uv sync` / `uv run` resolve 3.15 regardless of any system Python on PATH.
-# pyproject.toml requires >=3.12,<3.16; 3.15 matches the Dockerfile.
+# pyproject.toml requires >=3.15,<3.16, which matches the Dockerfile.
 UV_PYTHON = "3.15"
 
 [tasks.sync]
