@@ -81,14 +81,19 @@ commit with a unique hash, giving you a version history you can browse and rever
 
 ### Model configuration
 
-Select the model the judge will use. To match the offline evaluator, use:
+The offline evaluators use Google's decision model, `gemini-decision-2`
+(`EVALUATOR_MODEL_NAME` in `langsmith_evaluators.py`). **You cannot select it
+here:** LangSmith's [decision model evaluators](https://docs.langchain.com/langsmith/decision-model-evaluator)
+do not support Gemini as a provider, so bound evaluators stay LLM-as-judge.
+
+Select the model the judge will use:
 
 | Setting | Value | Notes |
 |---|---|---|
 | **Provider** | `Cloud providers: Google Vertex AI` | Routes judge calls through Vertex AI using the workspace provider secret. |
 | **API Key Name** | `GOOGLE_VERTEX_AI_WEB_CREDENTIALS` | The provider secret defined in **Settings → Workspace → Integrations → Provider secrets**. Same service account credential as `GOOGLE_APPLICATION_CREDENTIALS`, registered under the name LangSmith expects for Vertex AI. |
-| **Model** | `gemini-3-flash-preview` | Matches `EVALUATOR_MODEL_NAME` in `langsmith_evaluators.py`. |
-| **Temperature** | `0.0` | Lower temperature = more deterministic scoring. The offline `openevals` evaluator defaults to `0.0`. |
+| **Model** | `gemini-3-flash-preview` | A generative model, so it differs from the offline judge. |
+| **Temperature** | `0.0` | Lower temperature = more deterministic scoring. |
 
 ### Feedback configuration
 
@@ -97,7 +102,7 @@ attached as feedback to each run in the experiment.
 
 | Setting | Value | Notes |
 |---|---|---|
-| **Feedback key** | `legal correctness` | The name shown in experiment results. Use the same key as the offline evaluator so scores are comparable across UI and CLI experiments. |
+| **Feedback key** | `legal correctness` | The name shown in experiment results. Same key as the offline evaluator. The judges differ, so do not compare UI scores with CLI scores. |
 | **Description** | `Is the legal information accurate under Oregon tenant law?` | Optional but helpful for collaborators. |
 | **Feedback type** | **Continuous** | Numerical score within a range. The other options are **Boolean** and **Categorical**. |
 | **Range** | `0.0` – `1.0` | Matches the three-level scale of the offline evaluator (0.0 / 0.5 / 1.0). |
@@ -125,7 +130,8 @@ Repeat the steps above using the rubric from `evaluators/tone.md`, feedback key
    and scores them with the bound evaluator automatically.
 
 Results appear in the same Experiments view used by the offline CLI, with the same
-feedback keys, so scores are directly comparable.
+feedback keys. The scores are not directly comparable, because the UI and CLI
+use different judge models.
 
 ::: {.callout-warning}
 The UI runs each example exactly once. The `--num-repetitions` option (useful for

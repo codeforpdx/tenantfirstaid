@@ -1,0 +1,139 @@
+"""Tests for the decision-model judge in evaluate/langsmith_evaluators.py."""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+
+import evaluate.langsmith_evaluators as ev
+
+URL = (
+    "https://aiplatform.googleapis.com/v1beta1/projects/proj/locations/global/decisions"
+)
+
+
+def _response(payload):
+    response = MagicMock()
+    response.json.return_value = payload
+    return response
+
+
+def _answer(score):
+    return {
+        "answers": {
+            "rubric": {
+                "type": "score",
+                "score": score,
+                "confidence": 0.7,
+                "probabilities": {"0": 0.1, "1": 0.2, "2": 0.7},
+            }
+        }
+    }
+
+
+@pytest.fixture(autouse=True)
+def _clear_caches():
+    cached = (
+        ev.legal_correctness_evaluator,
+        ev.tone_evaluator,
+        ev.citation_accuracy_evaluator,
+    )
+    for factory in cached:
+        factory.cache_clear()
+    yield
+    for factory in cached:
+        factory.cache_clear()
+
+
+def _call(evaluator):
+    return evaluator(
+        inputs={"query": "QUERY-TEXT"},
+        outputs={"output": "OUTPUT-TEXT"},
+        reference_outputs={"facts": "REFERENCE-TEXT"},
+    )
+
+
+def test_model_name():
+    assert ev.EVALUATOR_MODEL_NAME == "gemini-decision-2"
+
+
+@pytest.mark.parametrize(
+    "factory_name,rubric,feedback_key",
+    [
+        ("legal_correctness_evaluator", "legal_correctness", "legal correctness"),
+        ("tone_evaluator", "tone", "appropriate tone"),
+        ("citation_accuracy_evaluator", "citation_accuracy", "citation accuracy"),
+    ],
+)
+def test_request_and_normalized_score(factory_name, rubric, feedback_key):
+    session = MagicMock()
+    session.post.return_value = _response(_answer(1.5))
+
+    with patch.object(ev, "_decision_session", return_value=(session, "proj")):
+        result = _call(getattr(ev, factory_name)())
+
+    assert result["key"] == feedback_key
+    assert result["score"] == pytest.approx(0.75)
+    assert "0.7" in result["comment"]
+
+    (url,), kwargs = session.post.call_args
+    assert url == URL
+    assert kwargs["headers"] == {"X-Goog-User-Project": "proj"}
+    assert kwargs["timeout"] > 0
+
+    body = kwargs["json"]
+    assert body["model"] == "gemini-decision-2"
+    for text in ("QUERY-TEXT", "OUTPUT-TEXT", "REFERENCE-TEXT"):
+        assert text in body["input"]
+
+    question = body["questions"]["rubric"]
+    assert question["type"] == "score"
+    assert len(question["criteria"]) == 3
+    rubric_text = (ev.EVALUATORS_DIR / f"{rubric}.md").read_text().strip()
+    assert rubric_text in question["instructions"]
+
+
+def test_http_error_propagates():
+    session = MagicMock()
+    session.post.return_value.raise_for_status.side_effect = requests.HTTPError("429")
+
+    with patch.object(ev, "_decision_session", return_value=(session, "proj")):
+        with pytest.raises(requests.HTTPError):
+            _call(ev.tone_evaluator())
+
+
+def test_blocked_input_raises_with_reason():
+    session = MagicMock()
+    session.post.return_value = _response(
+        {"prompt_feedback": {"block_reason": "safety"}}
+    )
+
+    with patch.object(ev, "_decision_session", return_value=(session, "proj")):
+        with pytest.raises(ValueError, match="safety"):
+            _call(ev.tone_evaluator())
+
+
+def test_session_uses_project_credentials_and_retries_posts():
+    gcp = MagicMock()
+    gcp.project = "proj"
+    ev._decision_session.cache_clear()
+    try:
+        with (
+            patch.object(ev.GcpEnvironment, "from_env", return_value=gcp),
+            patch.object(ev, "AuthorizedSession") as session_class,
+        ):
+            session, project = ev._decision_session()
+    finally:
+        ev._decision_session.cache_clear()
+
+    assert project == "proj"
+    session_class.assert_called_once_with(gcp.load_credentials.return_value)
+    assert session is session_class.return_value
+
+    prefix, adapter = session.mount.call_args.args
+    assert prefix == "https://"
+    retry = adapter.max_retries
+    assert retry.total >= 3
+    assert 429 in retry.status_forcelist
+    assert "POST" in retry.allowed_methods
+    assert retry.backoff_factor > 0
