@@ -77,6 +77,12 @@ class TestAppConfig:
         with patch.dict("os.environ", env, clear=True):
             assert _AppConfig().GOOGLE_CLOUD_PROJECT == "test-project"
 
+    @pytest.mark.parametrize("env_name", ["prod", "staging"])
+    def test_missing_env_file_is_silent_on_servers(self, no_env_file, capsys, env_name):
+        with patch.dict("os.environ", {**self.REQUIRED_ENV, "ENV": env_name}):
+            _AppConfig()
+        assert "No .env file found" not in capsys.readouterr().err
+
     def test_missing_env_file_emits_warning_with_resolved_path(
         self, no_env_file, capsys
     ):
@@ -87,7 +93,7 @@ class TestAppConfig:
         # already non-propagating when the test starts, so it can't see this
         # one; reading the formatted stderr output exercises the actual
         # behavior instead.
-        with patch.dict("os.environ", self.REQUIRED_ENV, clear=False):
+        with patch.dict("os.environ", {**self.REQUIRED_ENV, "ENV": "dev"}):
             _AppConfig()
         stderr = capsys.readouterr().err
         assert "No .env file found" in stderr

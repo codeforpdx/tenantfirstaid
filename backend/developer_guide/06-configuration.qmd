@@ -11,9 +11,10 @@ All environment configuration is read **once, at import time**. `google_auth.py`
 `load_env_file()` loads `backend/.env` from an absolute path, cached, so the
 result does not depend on the current working directory or get re-read on later
 calls; `config.py` then composes the three configuration classes below into a
-module-level singleton (`SINGLETON`). If `.env` is absent, `load_env_file()` logs
-a warning and falls back to the ambient environment — the normal case in
-deployment, where secrets come from systemd rather than a file.
+module-level singleton (`SINGLETON`). If `.env` is absent, `load_env_file()`
+falls back to the ambient environment — the normal case in deployment, where
+secrets come from systemd rather than a file. It logs a warning only when `ENV`
+is `dev` or unset.
 
 `SINGLETON` composes three readers, each addressable on its own without building
 the whole singleton: `GcpEnvironment.from_env()` in `google_auth.py` (project,

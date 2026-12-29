@@ -232,7 +232,9 @@ def load_env_file() -> Mapping[str, str]:
     """
     if _ENV_PATH.exists():
         load_dotenv(dotenv_path=_ENV_PATH, override=True)
-    else:
+    elif os.environ.get("ENV", "dev") == "dev":
+        # Deployed servers set ENV and take their settings from systemd, so a
+        # missing file is only worth reporting in development.
         with temporary_formatted_handler(logger):
             logger.warning(
                 "No .env file found at %s, proceeding with existing environment variables.",
