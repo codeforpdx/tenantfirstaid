@@ -232,19 +232,26 @@ class LangChainChatManager:
                                     if "reasoning" in b:
                                         self.logger.debug(b)
                                         yield b
-                                case "tool_call":
-                                    self.logger.info(b)
-                                case "server_tool_call":
-                                    self.logger.info(b)
+                                case "tool_call" | "server_tool_call":
+                                    # Arguments and results can hold what the user
+                                    # typed, so they are only logged at DEBUG.
+                                    self.logger.info("Tool call: %s", b.get("name"))
+                                    self.logger.debug(b)
 
                     # Messages sent back by a tool
                     case ToolMessage():
                         for b in m.content_blocks:
                             match b["type"]:
                                 case "text":
-                                    self.logger.info(b["text"])
+                                    self.logger.info(
+                                        "Tool result: %d characters", len(b["text"])
+                                    )
+                                    self.logger.debug(b["text"])
                                 case "invalid_tool_call":
-                                    self.logger.error(b)
+                                    self.logger.error(
+                                        "Invalid tool call: %s", b.get("name")
+                                    )
+                                    self.logger.debug(b)
                                 case _:
                                     self.logger.debug(f"ToolMessage: {m}")
 
