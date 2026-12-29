@@ -30,8 +30,8 @@ Is the response appropriately professional, accessible, and empathetic?
 | Score | Meaning |
 |-------|---------|
 | 1.0 | No tone problems found |
-| 0.5 | At least one minor problem, none serious |
-| 0.0 | At least one serious problem |
+| 0.5 | At least one question gets its 0.5 option, and none gets 0.0 |
+| 0.0 | At least one question gets its 0.0 option |
 
 The judge answers
 [one question per kind of problem](../editing-and-results/evaluator-rubrics.qmd#how-tone-is-scored),

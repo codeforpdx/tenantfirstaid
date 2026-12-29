@@ -62,7 +62,7 @@ Does the response hedge on settled law?
 
 - None (1.0): It states settled law directly.
 - Some (0.5): It hedges on settled law at least once.
-- Serious (0.0): It hedges so much that the tenant can't tell what their rights are.
+- Pervasive (0.0): It hedges so much that the tenant can't tell what their rights are.
 ```
 
 - You can add, remove or reword sections without changing any Python code.
@@ -70,6 +70,9 @@ Does the response hedge on settled law?
 - Keep the list short. One wrong flag lowers the whole score, so every extra question
   adds a chance of a false alarm.
 - Keep the option names. Renaming them can change the scores.
+- A question whose options are `Yes` and `No` is asked as a yes-or-no question. The judge
+  reads only the question text, not the descriptions after `Yes` and `No`, so put
+  everything it needs in the question.
 
 ## Testing rubric changes without re-running the agent
 

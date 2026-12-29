@@ -401,6 +401,27 @@ def _parse_rubric(path: Path) -> List[RubricQuestion]:
     return questions
 
 
+# A yes-or-no question counts as yes from this probability up.
+NOUL_CUTOFF: Final = 0.5
+
+
+def _decision_question(question: RubricQuestion) -> Dict[str, Any]:
+    """Return the API form of a rubric question.
+
+    A question whose options are Yes and No is sent as a noul, which returns the
+    probability of yes. The API takes no descriptions for it, so the question
+    text must say everything.
+    """
+    instructions = f"{question.text} {IGNORE_INPUT_INSTRUCTIONS}"
+    if set(question.criteria) == {"yes", "no"}:
+        return {"type": "noul", "instructions": instructions}
+    return {
+        "type": "choice",
+        "instructions": instructions,
+        "criteria": question.criteria,
+    }
+
+
 # Evaluator: Tone & Professionalism (LLM-as-Judge).
 @cache
 def tone_evaluator() -> Callable[..., Dict[str, Any]]:
@@ -416,20 +437,21 @@ def tone_evaluator() -> Callable[..., Dict[str, Any]]:
             ),
             {
                 # Titles may contain spaces, which the API rejects in question names.
-                f"question{number}": {
-                    "type": "choice",
-                    "instructions": f"{question.text} {IGNORE_INPUT_INSTRUCTIONS}",
-                    "criteria": question.criteria,
-                }
+                f"question{number}": _decision_question(question)
                 for number, question in enumerate(questions, 1)
             },
         )
         components: List[float] = []
         details: List[str] = []
         for number, question in enumerate(questions, 1):
-            choice = answers[f"question{number}"]["choice"]
+            answer = answers[f"question{number}"]
+            if "noul" in answer:
+                choice = "yes" if answer["noul"] >= NOUL_CUTOFF else "no"
+                shown = f"{choice} (probability of yes {answer['noul']:.2f})"
+            else:
+                choice = shown = answer["choice"]
             components.append(question.scores[choice])
-            details.append(f"{question.title}: {choice} -> {components[-1]}")
+            details.append(f"{question.title}: {shown} -> {components[-1]}")
         score = min(components)
         return {
             "key": "appropriate tone",
