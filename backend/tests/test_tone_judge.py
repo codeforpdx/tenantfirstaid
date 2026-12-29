@@ -145,7 +145,7 @@ def test_comment_shows_the_probability_of_a_yes_or_no_question() -> None:
 
 
 def test_unknown_choice_raises() -> None:
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="Hedging: unknown choice 'maybe'"):
         _grade(FakeDecisions({"hedge on settled law": "maybe"}))
 
 

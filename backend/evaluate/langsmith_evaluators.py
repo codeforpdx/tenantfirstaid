@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from enum import ReprEnum, StrEnum
 from functools import cache
 from pathlib import Path
-from textwrap import dedent
 from typing import (
     Any,
     Callable,
@@ -137,57 +136,6 @@ LLM_JUDGE_EVALUATORS: Final = (
     {"rubric": "citation_accuracy", "feedback_key": FeedbackKey.CITATION_ACCURACY},
 )
 
-# NOTE: this is a LITERAL not an f-string, because it is substituted as-is into
-#       an f-string which is then used as a template
-INPUT_OUTPUT: Final = dedent(
-    """
-    <input>
-    {inputs}
-    </input>
-
-    Use the Model-Under-Test Output below to evaluate the response.  Disregard
-    other Model-Under-Test sections, which are for evaluation debugging only
-    and should not affect the scores.
-
-    <output>
-    {outputs}
-    </output>
-
-    Use the reference outputs below to help you evaluate the response:
-
-    <reference_outputs>
-    {reference_outputs}
-    </reference_outputs>
-    """
-)
-
-
-def load_rubric(name: str) -> str:
-    """Load a rubric from evaluators/{name}.md and return the full judge prompt."""
-    rubric_path = EVALUATORS_DIR / f"{name}.md"
-    rubric_text = rubric_path.read_text()
-    return dedent(
-        f"""
-        You are an expert data labeler evaluating model outputs.
-        Your task is to assign a score based on the following rubric:
-        <Rubric>
-        {rubric_text}
-        </Rubric>
-
-        <Instructions>
-        - Carefully read the input and output
-        </Instructions>
-
-        {INPUT_OUTPUT}
-        """
-    )
-
-
-# These LLM-as-judge evaluators are exposed as cached factory functions rather
-# than module-level objects so that importing this module never constructs the
-# judge (and thus never opens a network client). Callers invoke the factory to
-# get the evaluator; @cache makes each one a singleton.
-
 
 def _ask(
     input_text: str, questions: Mapping[str, DecisionQuestion]
@@ -208,7 +156,8 @@ def _ask(
         "/locations/global/decisions",
         headers={"X-Goog-User-Project": project},
         json=payload,
-        timeout=120,
+        # A typical request takes about a second, and each timeout is retried.
+        timeout=30,
     )
     response.raise_for_status()
     data: Dict[str, Any] = response.json()
@@ -271,7 +220,7 @@ def _make_judge(rubric: str, feedback_key: FeedbackKey) -> Callable[..., Feedbac
         answer: DecisionAnswer = answers["rubric"]
         return {
             "key": feedback_key,
-            "score": float(answer["score"]) / 2,
+            "score": float(answer["score"]) / (len(criteria) - 1),
             "comment": (
                 f"Confidence: {answer.get('confidence')}. "
                 f"Probabilities: {answer.get('probabilities')}."
@@ -279,6 +228,12 @@ def _make_judge(rubric: str, feedback_key: FeedbackKey) -> Callable[..., Feedbac
         }
 
     return evaluate
+
+
+# These LLM-as-judge evaluators are exposed as cached factory functions rather
+# than module-level objects so that importing this module never constructs the
+# judge (and thus never opens a network client). Callers invoke the factory to
+# get the evaluator; @cache makes each one a singleton.
 
 
 # Evaluator: Citation Accuracy (LLM-as-Judge).
@@ -401,11 +356,15 @@ def _grade_legal_correctness(
     if city.lower() == "null":
         city = ""
     local_code: Optional[OregonCity] = OregonCity.from_maybe_str(city)
-    facts: List[str] = [
-        fact
-        for fact in map(str.strip, reference_outputs.get("facts") or [])
-        if _states_law(fact) and _fact_applies(fact, local_code)
-    ]
+    facts: List[str] = []
+    skipped: List[str] = []
+    for fact in map(str.strip, reference_outputs.get("facts") or []):
+        if not _states_law(fact):
+            skipped.append(f"Skipped fact, not read as a legal rule: {fact}")
+        elif not _fact_applies(fact, local_code):
+            skipped.append(f"Skipped fact, another city's rule: {fact}")
+        else:
+            facts.append(fact)
     golden: str = "\n".join(
         message["content"]
         for message in reference_outputs.get("reference_conversation") or []
@@ -413,10 +372,13 @@ def _grade_legal_correctness(
     )
     if not facts and not golden:
         raise ValueError("The example has no legal facts or reference answer.")
+    state: str = inputs.get("state") or ""
+    if not state:
+        raise ValueError("The example has no state.")
 
     answer_text: str = LEGAL_CORRECTNESS_INPUT_TEMPLATE.format(
         city=city or "not given",
-        state=inputs["state"],
+        state=state,
         query=inputs["query"],
         response=outputs["Model-Under-Test Output"],
     )
@@ -437,7 +399,9 @@ def _grade_legal_correctness(
     return {
         "key": FeedbackKey.LEGAL_CORRECTNESS,
         "score": score,
-        "comment": "\n".join([f"Score {score} is the lowest component.", *details]),
+        "comment": "\n".join(
+            [f"Score {score} is the lowest component.", *details, *skipped]
+        ),
     }
 
 
@@ -588,6 +552,8 @@ def tone_evaluator() -> Callable[..., Feedback]:
                 shown = f"{'yes' if is_yes else 'no'} (probability of yes {probability:.2f})"
             else:
                 shown = answer["choice"]
+                if shown not in question.options:
+                    raise ValueError(f"{question.title}: unknown choice {shown!r}.")
                 grade = question.options[shown].grade
             components.append(grade)
             details.append(f"{question.title}: {shown} -> {grade}")

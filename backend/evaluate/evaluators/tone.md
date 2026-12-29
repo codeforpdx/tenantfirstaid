@@ -1,4 +1,5 @@
 Answer each question below on its own. The tone score is the lowest score that any question gets.
+For a Yes/No question, the judge reads only the question, not the option descriptions.
 
 ## Hedging
 

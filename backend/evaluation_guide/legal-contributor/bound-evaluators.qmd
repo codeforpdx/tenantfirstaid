@@ -71,10 +71,40 @@ If creating for the first time, continue:
 ### Prompt
 
 Choose **Create your own prompt** and paste the contents of
-`evaluators/legal_correctness.md` wrapped in the boilerplate from
-`langsmith_evaluators.py:load_rubric`. Three placeholder variables — `{inputs}`,
-`{outputs}`, `{reference_outputs}` — are populated automatically by LangSmith from
-the dataset example and the deployment's response.
+`evaluators/legal_correctness.md` into the marked place in this template:
+
+```
+You are an expert data labeler evaluating model outputs.
+Your task is to assign a score based on the following rubric:
+<Rubric>
+(paste legal_correctness.md here)
+</Rubric>
+
+<Instructions>
+- Carefully read the input and output
+</Instructions>
+
+<input>
+{inputs}
+</input>
+
+Use the Model-Under-Test Output below to evaluate the response.  Disregard
+other Model-Under-Test sections, which are for evaluation debugging only
+and should not affect the scores.
+
+<output>
+{outputs}
+</output>
+
+Use the reference outputs below to help you evaluate the response:
+
+<reference_outputs>
+{reference_outputs}
+</reference_outputs>
+```
+
+LangSmith fills `{inputs}`, `{outputs}` and `{reference_outputs}` from the dataset
+example and the deployment's response.
 
 **Prompt commits.** Every time you save or edit the prompt, LangSmith creates a new
 commit with a unique hash, giving you a version history you can browse and revert.

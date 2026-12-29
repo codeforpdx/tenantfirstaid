@@ -201,3 +201,11 @@ def test_unknown_verdict_raises_instead_of_passing() -> None:
 def test_fidelity_just_under_the_minimum_does_not_display_as_met() -> None:
     comment = _grade(FakeDecisions(fidelity=2.99), [ORS])["comment"]
     assert "74%" in comment
+
+
+def test_comment_lists_each_skipped_fact_and_why() -> None:
+    tenant_detail: str = "Tenant is five days late."
+    other_city: str = "PCC 30.01.085 requires relocation assistance."
+    comment = _grade(FakeDecisions(), [ORS, tenant_detail, other_city])["comment"]
+    assert f"Skipped fact, not read as a legal rule: {tenant_detail}" in comment
+    assert f"Skipped fact, another city's rule: {other_city}" in comment
