@@ -481,6 +481,15 @@ wheels = [
 ]
 
 [[package]]
+name = "bytecode"
+version = "0.19.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/ee/b460f7567190ebdce2de52685faaca68887927da5a185da1c1522a19b7ab/bytecode-0.19.3.tar.gz", hash = "sha256:75daf0187a42d7191d96012d53af9a1d565a53fdcde341ca8abe1f7c04681db9", size = 107309, upload-time = "2026-12-15T15:58:18.496Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/3b/c24098a8a13ad18562040e6f5ec264e0357eda49a6980550d730229cf100/bytecode-0.19.3-py3-none-any.whl", hash = "sha256:d478d898113f078fafd04245ee8afc11f9e396e8255e69cd571de5c8ed7fb6ac", size = 43675, upload-time = "2026-12-15T15:58:17.024Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.10.23"
 source = { registry = "https://pypi.org/simple" }
@@ -898,6 +907,48 @@ wheels = [
 ]
 
 [[package]]
+name = "ddtrace"
+version = "4.18.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "bytecode" },
+    { name = "ddtrace-internal" },
+    { name = "envier" },
+    { name = "opentelemetry-api" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bc/57/8aeface9b5333b86c124e99b0692771756d65c098c1357c9819b13c2134f/ddtrace-4.18.0.tar.gz", hash = "sha256:05eca25b48014d1565bc9c989bfca98d116692c4973af2a5513d52a2371a6839", size = 3010478, upload-time = "2026-12-18T14:29:54.915Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/d4/1a7e700984d487af57bc94358615da9ed38d606141714ce51066f82e223a/ddtrace-4.18.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:94d79ff3fdaf7b60b66c25305f0d576b3cb8a9efd9dbf6e4e5df5d09dcb90c43", size = 8791204, upload-time = "2026-12-18T14:28:39.513Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/b3/5307254fdb9ad5cd4671c0a046db718db56c2fc10c2d3c05d5fc3937dc61/ddtrace-4.18.0-cp312-cp312-macosx_14_0_x86_64.whl", hash = "sha256:a9363c8cb12379d775951e1c7f0f74ba3034c5492eb28f10383c2175fa398d3b", size = 9212457, upload-time = "2026-12-18T14:28:41.156Z" },
+    { url = "https://files.pythonhosted.org/packages/57/24/85fde352de6b8db23ae04538be0cca8865205eab0b822eab3992e2afadd2/ddtrace-4.18.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5b20c0281803bfe8367430cdcf3fb9f586024fc8b45231a5795da7a9025020dd", size = 10429090, upload-time = "2026-12-18T14:28:42.791Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/41/8eb4c33429332074a48d0df171a0f520540b1c7fc395a0a5f889adc296db/ddtrace-4.18.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:d4993fa71f6d171448b9d67ff35763845448eb662431c5aafa72ec970748b04a", size = 10707895, upload-time = "2026-12-18T14:28:44.879Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/38/f91ff143faec06a22c290205b0a67c8a5da64631902d1ddb7e516517babc/ddtrace-4.18.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:f95f6ad66f040ab28498e8ff2faa539bb9dc4f19164f36c5cb5c9bd329a405ae", size = 11432819, upload-time = "2026-12-18T14:28:46.698Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/bb/7acf843de71f07f925bfcfa4bd620e2040de8fd59e76a8edb667ce44a55b/ddtrace-4.18.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:ebfe24212d9edec953a54d02e4dbb78fe41bd3e6a7cdd290aca123e2561b5741", size = 11744589, upload-time = "2026-12-18T14:28:48.58Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/60/9f2be766b9e9d0039fa349760633420aa5899582c985ac0825e23ae18395/ddtrace-4.18.0-cp312-cp312-win32.whl", hash = "sha256:1c3ad703d7709c01c0529b650cfdbad0a63493f3203c59df215a99e89bb5c5ce", size = 7581454, upload-time = "2026-12-18T14:28:50.444Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/f3/4877af7421cf6ab4206614ebe5f5a87bce2f4fc958cf61757b8c478681f2/ddtrace-4.18.0-cp312-cp312-win_amd64.whl", hash = "sha256:e62c3a033376f77462dd29d5144ec96504587bfa0771f1babd87ca3d51f9dba8", size = 8247117, upload-time = "2026-12-18T14:28:52.195Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/da/c98476d9c1641f1695250ef0e3c78eb80edab7081f07fc31e3f83b89aac8/ddtrace-4.18.0-cp312-cp312-win_arm64.whl", hash = "sha256:9e651f10703af2e43fcc592edca8da09d58702119d671fa7ad268ba63252aacb", size = 8331225, upload-time = "2026-12-18T14:28:53.707Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/88/16ed21ee5efb2e7cb27ff107cead58bcfff2008f9c80f032389c7136a1e6/ddtrace-4.18.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:5da373f6b1e2ef9a6f84736442c89bf63ce7eba980e7ce159abb34c8fea4fa9d", size = 8785295, upload-time = "2026-12-18T14:28:55.535Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/b6/e2021729511d01a7317f6665e92ee90755db0a3f0470ae3c1466441ce4f9/ddtrace-4.18.0-cp313-cp313-macosx_14_0_x86_64.whl", hash = "sha256:5a508999f07613ef756d55247b1b654100b38c91f71a363866677ef6af7ba8ff", size = 9206820, upload-time = "2026-12-18T14:28:57.374Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/5d/9e035b6d2d7875ec3186955da4fe273a3db6c549708fba50636ca97dfee6/ddtrace-4.18.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:0eea9e824e7cd10c0761cc688837f1948e1b80e9b4813e75c53855b9254a21a5", size = 10422987, upload-time = "2026-12-18T14:28:59.238Z" },
+    { url = "https://files.pythonhosted.org/packages/41/34/d3fc958dd5edfb2541aa68f14f9d8120660393a7a1ed533feef52086d414/ddtrace-4.18.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:46d97e50e69c09df4116c321b090aacfa98764bdd8a5963e687a62a16317891f", size = 10698335, upload-time = "2026-12-18T14:29:01.362Z" },
+    { url = "https://files.pythonhosted.org/packages/61/bf/2c604fb43f2f715cfde65ec6fcf6e32959c6c0775a1fafa1b0b1bf97afbb/ddtrace-4.18.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:c022e2fa1f8ad49e6fd12375a48e2820becb62de79725cc45b2ee79cede06d90", size = 11429433, upload-time = "2026-12-18T14:29:03.176Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/cf/152e46444bd345af24335b7115f5245287e3258d6318bca52999f7848acd/ddtrace-4.18.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:e163cc5aac1d1c7d12c566e4b848e5925aa2aeb2b58e0852deae1b061760d8f1", size = 11740006, upload-time = "2026-12-18T14:29:05.445Z" },
+    { url = "https://files.pythonhosted.org/packages/42/fa/10d1733b523c6b3bcb148d0ae1d6cf7076d344b17878642406227ffa6466/ddtrace-4.18.0-cp313-cp313-win32.whl", hash = "sha256:e6bd7f9f3b0757856e2c58070f9eb3c7c7c659eb051ff2e61e2080b02a4bbf8f", size = 7578724, upload-time = "2026-12-18T14:29:07.19Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/8f/34133f9bb99bd2ca1a1b1ef09cea00014cc43a073cde9e4aeab8d3a7299b/ddtrace-4.18.0-cp313-cp313-win_amd64.whl", hash = "sha256:807358cf546bce28fe6814003672c255c095ca9d1b745bc99d808aa0c6cffc74", size = 8242708, upload-time = "2026-12-18T14:29:08.693Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/3e/2ede441e4c97de42187bc32cdd9cb229b9764a9b1baf9848e7e691e1d47a/ddtrace-4.18.0-cp313-cp313-win_arm64.whl", hash = "sha256:c2c6f1ff9ea8b5f93f70e5a1f192b5206bf3ba4390badae6d6b3113cf57fc9eb", size = 8327557, upload-time = "2026-12-18T14:29:10.218Z" },
+]
+
+[[package]]
+name = "ddtrace-internal"
+version = "0.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/2e/1602c6fac5154532691950e18fcba099f8716667259766e01383a51eeccf/ddtrace_internal-0.3.0.tar.gz", hash = "sha256:e556310ccb86b3599df6e2f85c7a4fc4560cbc7594299d5def20db74b02084b9", size = 5713, upload-time = "2026-11-17T14:31:53.047Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6c/bc/061dea52f5c5c519ea4796639f325941649a5c3ffaac5513618802546533/ddtrace_internal-0.3.0-py3-none-any.whl", hash = "sha256:8bd3432f28b8f96ee6e4a6c0e61720b4d420c0956a8c2cb4a02c56b690b9538e", size = 5940, upload-time = "2026-11-17T14:31:52.257Z" },
+]
+
+[[package]]
 name = "debugpy"
 version = "1.8.22"
 source = { registry = "https://pypi.org/simple" }
@@ -964,6 +1015,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015", size = 29341, upload-time = "2026-04-14T04:09:19.867Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b", size = 22484, upload-time = "2026-04-14T04:09:18.638Z" },
+]
+
+[[package]]
+name = "envier"
+version = "0.6.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/19/e7/4fe4d3f6e21213cea9bcddc36ba60e6ae4003035f9ce8055e6a9f0322ddb/envier-0.6.1.tar.gz", hash = "sha256:3309a01bb3d8850c9e7a31a5166d5a836846db2faecb79b9cb32654dd50ca9f9", size = 10063, upload-time = "2024-10-22T09:56:47.226Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/56/e9/30493b1cc967f7c07869de4b2ab3929151a58e6bb04495015554d24b61db/envier-0.6.1-py3-none-any.whl", hash = "sha256:73609040a76be48bbcb97074d9969666484aa0de706183a6e9ef773156a8a6a9", size = 10638, upload-time = "2024-10-22T09:56:45.968Z" },
 ]
 
 [[package]]
@@ -4752,6 +4812,7 @@ name = "tenantfirstaid"
 version = "0.6.0"
 source = { editable = "." }
 dependencies = [
+    { name = "ddtrace" },
     { name = "flask" },
     { name = "flask-cors" },
     { name = "flask-limiter" },
@@ -4798,6 +4859,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ddtrace", specifier = ">=4.18.0" },
     { name = "flask", specifier = ">=3.1.3" },
     { name = "flask-cors", specifier = ">=6.0.0" },
     { name = "flask-limiter", specifier = ">=3.12" },

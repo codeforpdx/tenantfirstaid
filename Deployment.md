@@ -562,6 +562,10 @@ The production Gunicorn service is instrumented with DataDog for log collection 
 | `DD_LOGS_INJECTION` | `true` | Injects trace IDs into log lines |
 | `DD_LOGS_ENABLED` | `true` | Enables log forwarding to DataDog |
 
+Tracing comes from the `ddtrace` package, which the backend depends on, so its version is set by [`backend/uv.lock`](backend/uv.lock) and updates with each deploy. It loads when `ENV` is set to anything other than `dev` (see [`backend/tenantfirstaid/__init__.py`](backend/tenantfirstaid/__init__.py)).
+
+> **Privacy note**: leave DataDog LLM Observability off (`DD_LLMOBS_ENABLED`). Turning it on adds chat messages, tool arguments and model replies to the traces.
+
 The DataDog agent and its API key are configured directly on the server by a server admin and are not stored in this repository or the CI pipeline.
 
 ### LangSmith (LLM traces — production, staging, development)
