@@ -1,11 +1,12 @@
 """Tests for LangChain-based chat manager."""
 
+import logging
 from unittest.mock import MagicMock, patch
 
 import httpcore
 import httpx
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from tenantfirstaid.graph import prepare_system_prompt, tools
 from tenantfirstaid.langchain_chat_manager import LangChainChatManager
@@ -127,6 +128,44 @@ def test_streaming_empty_chunk_skipped(mock_create_agent, oregon_state):
         )
     )
     assert blocks == []
+
+
+@patch.object(LangChainChatManager, "_LangChainChatManager__create_agent_for_session")
+def test_tool_content_is_not_logged_above_debug(
+    mock_create_agent, oregon_state, caplog
+):
+    """Servers log at INFO, so tool arguments and results must stay out of it."""
+    private = "Jane Doe, 123 Main St"
+    call = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "generate_letter", "args": {"letter": private}, "id": "1"}
+        ],
+        invalid_tool_calls=[
+            {"name": "get_letter_template", "args": private, "id": "2", "error": None}
+        ],
+    )
+    result = ToolMessage(content=private, tool_call_id="1")
+    mock_agent = MagicMock()
+    mock_agent.stream.return_value = iter(
+        [
+            ("updates", {"model": {"messages": [call]}}),
+            ("updates", {"tools": {"messages": [result]}}),
+        ]
+    )
+    mock_create_agent.return_value = mock_agent
+    caplog.set_level(logging.INFO)
+
+    list(
+        LangChainChatManager().generate_streaming_response(
+            messages=[], city=None, state=oregon_state, thread_id=None
+        )
+    )
+
+    assert "Tool call: generate_letter" in caplog.text
+    assert f"Tool result: {len(private)} characters" in caplog.text
+    assert "Invalid tool call: get_letter_template" in caplog.text
+    assert private not in caplog.text
 
 
 # ── stream retry logic ─────────────────────────────────────────────────────────
