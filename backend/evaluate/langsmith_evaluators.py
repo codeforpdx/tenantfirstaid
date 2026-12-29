@@ -150,8 +150,10 @@ def _decision_session() -> tuple[AuthorizedSession, str]:
     """
     environment: GcpEnvironment = GcpEnvironment.from_env()
     session: AuthorizedSession = AuthorizedSession(environment.load_credentials())
+    # The waits double: 0, 2, 4, 8, 16, 32 and 64 seconds. Together they last about two
+    # minutes, so they should outlast a rate limit that is counted per minute.
     retry: Retry = Retry(
-        total=5,
+        total=7,
         backoff_factor=1.0,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods={"POST"},
