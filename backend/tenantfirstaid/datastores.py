@@ -12,7 +12,6 @@ environment at all, and needs this module to stay reachable without one.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum, auto
-from types import MappingProxyType
 from typing import Final
 
 from .google_auth import GcpEnvironment, load_env_file
@@ -114,7 +113,7 @@ class CorpusConfig:
 
     gcp: GcpEnvironment
     """The project, region and credentials the datastores are read through."""
-    datastores: Mapping[str, str]
+    datastores: frozendict[str, str]
     """Datastore name -> id, parsed from every ``VERTEX_AI_DATASTORE_*`` variable."""
 
     @classmethod
@@ -135,7 +134,7 @@ class CorpusConfig:
             # Read-only: this class is frozen, but a plain dict handed out by
             # reference would still be mutable through it, same as
             # load_env_file's own snapshot.
-            datastores=MappingProxyType(parse_datastores(load_env_file())),
+            datastores=frozendict(parse_datastores(load_env_file())),
         )
 
     def require(self, key: str) -> str:

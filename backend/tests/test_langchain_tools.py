@@ -44,7 +44,7 @@ pytestmark = pytest.mark.langchain
 def _with_datastores(datastores: dict):
     """Substitute the module's ``_CORPUS`` with one exposing only ``datastores``.
 
-    ``_CORPUS.datastores`` is a read-only ``MappingProxyType`` (CorpusConfig is
+    ``_CORPUS.datastores`` is a read-only ``frozendict`` (CorpusConfig is
     frozen and so is its contents), so tests swap the whole module-level value
     instead of mutating the mapping in place the way ``patch.dict`` would.
     """

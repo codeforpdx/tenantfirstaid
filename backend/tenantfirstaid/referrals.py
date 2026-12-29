@@ -122,4 +122,6 @@ def _load_referrals() -> list[Referral]:
 
 
 REFERRALS: Final[list[Referral]] = _load_referrals()
-REFERRALS_BY_ID: Final[dict[str, Referral]] = {r.id: r for r in REFERRALS}
+REFERRALS_BY_ID: Final[frozendict[str, Referral]] = frozendict(
+    {r.id: r for r in REFERRALS}
+)

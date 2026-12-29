@@ -983,7 +983,7 @@ def _message_text(content: Any) -> str:
     return ""
 
 
-_TRANSCRIPT_ROLES = {"human": "User", "ai": "Assistant"}
+_TRANSCRIPT_ROLES = frozendict({"human": "User", "ai": "Assistant"})
 
 
 def _render_transcript(messages: Any) -> str:

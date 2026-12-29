@@ -21,8 +21,7 @@ import os
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from types import MappingProxyType
-from typing import Final, Mapping
+from typing import Final
 
 from dotenv import load_dotenv
 from google.api_core.client_options import ClientOptions
@@ -193,7 +192,7 @@ def load_gcp_credentials(
 
 
 @cache
-def load_env_file() -> Mapping[str, str]:
+def load_env_file() -> frozendict[str, str]:
     """Load ``backend/.env`` once, if it exists, and return the resulting environment.
 
     Safe to call from either entry point: the corpus scripts reach GCP without ever
@@ -244,7 +243,7 @@ def load_env_file() -> Mapping[str, str]:
                 "No .env file found at %s, proceeding with existing environment variables.",
                 _ENV_PATH,
             )
-    return MappingProxyType(dict(os.environ))
+    return frozendict(os.environ)
 
 
 @dataclass(frozen=True)
