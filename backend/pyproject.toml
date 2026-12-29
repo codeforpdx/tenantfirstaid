@@ -55,7 +55,6 @@ dev = [
     "pytest-mock>=3.14.1",
     # 0.17 changes the traces API that evaluate/ uses, stay below it until #405 is done.
     "langsmith[pytest]>=0.16.11,<0.17",
-    "openevals>=0.1.2",
     "types-Flask>=1.1.6",
     "types-flask-cors>=6.0.0.20250809",
     "google-cloud-discoveryengine>=0.15.0",
