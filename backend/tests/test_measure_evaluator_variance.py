@@ -321,8 +321,8 @@ def test_measure_evaluator_variance_results_collected_from_threads(fake_pairs):
         assert all(v == pytest.approx(0.75) for v in flat)
 
 
-def test_measure_evaluator_variance_thread_error_does_not_abort(fake_pairs):
-    """An exception inside a worker thread is caught; the run still completes."""
+def test_failed_evaluator_call_fails_the_run_after_the_results(fake_pairs):
+    """The scores that exist are still shown and saved before the run fails."""
     call_count = 0
 
     def flaky_evaluator(**kw):
@@ -342,11 +342,17 @@ def test_measure_evaluator_variance_thread_error_does_not_abort(fake_pairs):
             {"legal correctness": lambda: flaky_evaluator},
         ),
         patch("evaluate.measure_evaluator_variance.Client"),
-        patch("evaluate.measure_evaluator_variance.print_consistency_stats"),
+        patch(
+            "evaluate.measure_evaluator_variance.print_consistency_stats"
+        ) as mock_stats,
+        patch("evaluate.measure_evaluator_variance.write_variance_entry") as mock_write,
         patch("builtins.print"),
+        pytest.raises(RuntimeError, match="1 of 6 evaluator calls failed"),
     ):
-        # Should not raise despite one worker throwing.
         measure_evaluator_variance("fake-experiment", k=2, max_workers=2)
+
+    mock_stats.assert_called_once()
+    mock_write.assert_called_once()
 
 
 # ── write_variance_entry called (#11) ─────────────────────────────────────────

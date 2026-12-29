@@ -14,6 +14,13 @@ uv run langsmith-dataset dataset push \
   tenant-legal-qa-scenarios
 ```
 
+## "Scores are missing"
+
+The judge failed to score some answers, so the run ends with an error after it prints and
+saves the scores that it has. The averages leave the missing ones out, so do not compare
+them with other runs. Find the judge's error in the log above, which names the question it
+did not answer, fix the cause, and run the evaluation again.
+
 ## Scores seem wrong or inconsistent
 
 An AI judge has its own biases. Read the judge's comment on specific failing examples in

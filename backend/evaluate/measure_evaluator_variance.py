@@ -161,6 +161,10 @@ def measure_evaluator_variance(
             how the re-evaluated scores compare to the originally recorded scores.
             Useful for testing whether an updated evaluator rubric changes scores.
         max_workers: Thread pool size for concurrent evaluator calls.
+
+    Raises:
+        RuntimeError: After reporting the results, if an evaluator call gave no
+            score.
     """
     if evaluator_names is not None:
         unknown = set(evaluator_names) - set(_ALL_EVALUATORS)
@@ -271,6 +275,7 @@ def measure_evaluator_variance(
                     )
 
     completed = 0
+    failed = 0
     total_tasks = len(tasks)
     print(f"Submitting {total_tasks} evaluator calls with {max_workers} workers...")
 
@@ -291,6 +296,7 @@ def measure_evaluator_variance(
                 score = None
             all_results[eid][eval_name][run_idx][repeat] = score
             completed += 1
+            failed += score is None
             if (
                 completed % max(1, total_tasks // _PROGRESS_INTERVALS) == 0
                 or completed == total_tasks
@@ -387,6 +393,13 @@ def measure_evaluator_variance(
         scenarios=scenarios,
         k=k,
     )
+
+    # Fail last, so that the scores that do exist are still shown and saved.
+    if failed:
+        raise RuntimeError(
+            f"Scores are missing: {failed} of {total_tasks} evaluator calls failed, "
+            "so the σ values above are not reliable. See the errors logged above."
+        )
 
 
 def _per_run_sigmas_from_scenario(

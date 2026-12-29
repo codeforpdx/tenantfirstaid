@@ -122,6 +122,16 @@ def _df_to_scenario_results(
     return scenarios
 
 
+def _count_missing_scores(df: Any) -> Dict[str, int]:
+    """Return how many answers each judge failed to score, leaving out zeros."""
+    counts = {
+        column.removeprefix("feedback."): int(df[column].isna().sum())
+        for column in df.columns
+        if column.startswith("feedback.")
+    }
+    return {name: count for name, count in counts.items() if count}
+
+
 # TODO: https://docs.langchain.com/langsmith/multi-turn-simulation
 def run_evaluation(
     dataset_name="tenant-legal-qa-scenarios",
@@ -138,6 +148,10 @@ def run_evaluation(
 
     Returns:
         Evaluation results object
+
+    Raises:
+        RuntimeError: After reporting the results, if a judge left an answer
+            without a score.
     """
     ls_client = Client(api_key=tracing.LangsmithConfig.from_env().api_key)
 
@@ -193,13 +207,6 @@ def run_evaluation(
         scores = df[score_cols].mean() * 100
         scores.index = scores.index.str.removeprefix("feedback.")
         print(scores.to_string(float_format=lambda x: f"{x:.1f}%"))
-        for column, missing in df[score_cols].isna().sum().items():
-            if missing:
-                name = str(column).removeprefix("feedback.")
-                print(
-                    f"WARNING: {name} has no score for {missing} of {len(df)} answers. "
-                    "The averages leave them out. See the errors logged above."
-                )
     else:
         print("No feedback columns found.")
 
@@ -218,6 +225,19 @@ def run_evaluation(
         dataset_version=dataset_version,
         num_repetitions=num_repetitions,
     )
+
+    # Fail last, so that the scores that do exist are still shown and saved.
+    if not score_cols:
+        raise RuntimeError("No answer got a score. See the errors logged above.")
+    if missing := _count_missing_scores(df):
+        listed = ", ".join(
+            f"{name} for {count} of {len(df)} answers"
+            for name, count in missing.items()
+        )
+        raise RuntimeError(
+            f"Scores are missing: {listed}. The averages leave them out. "
+            "See the errors logged above."
+        )
 
     return results
 
