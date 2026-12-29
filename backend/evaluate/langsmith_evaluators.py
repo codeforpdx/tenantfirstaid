@@ -656,7 +656,9 @@ RubricQuestion = Union[ChoiceRubric, NoulRubric]
 
 # A line with a score in it that was not read as an option, such as one that is
 # indented or starts with "*". It would silently become part of the question.
-STRAY_OPTION: Final = re.compile(r"^.*\([01](\.\d+)?\).*", flags=re.MULTILINE)
+# A whole number counts only before a colon, because "(1)" alone is usually part of a
+# citation, such as ORS 90.427(1).
+STRAY_OPTION: Final = re.compile(r"^.*\([01](\.\d+\)|\):).*", flags=re.MULTILINE)
 
 
 def _parse_rubric(path: Path) -> Result[List[RubricQuestion]]:

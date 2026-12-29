@@ -149,6 +149,7 @@ GOOD_SECTION = (
 SLIPS = [
     " - Pervasive (0.0): Indented.\n",
     "* Pervasive (0.0): Wrong bullet.\n",
+    "* Pervasive (0): Wrong bullet and no decimal.\n",
     "-Pervasive (0.0): No space.\n",
     "- Pervasive (0): No decimal.\n",
     "- Pervasive (0.0) No colon.\n",
@@ -164,6 +165,14 @@ def test_a_slip_on_any_line_of_a_rubric_is_an_error(slip: str, line: int) -> Non
     lines = (GOOD_SECTION.format("A") + GOOD_SECTION.format("B")).splitlines(True)
     text = "".join([*lines[:line], slip, *lines[line:]])
     assert isinstance(_parse(text), Err), text
+
+
+@pytest.mark.parametrize("subsection", ["(0)", "(1)", "(3)", "(1)(b)"])
+def test_a_question_may_cite_any_subsection(subsection: str) -> None:
+    question = f"Does it hedge on ORS 90.427{subsection}?"
+    result = _parse(GOOD_SECTION.format("A").replace("Does it hedge?", question))
+    assert isinstance(result, Ok)
+    assert [rubric.text for rubric in result.value] == [question]
 
 
 @given(st.text(alphabet="#- ()10.5:AB\n", max_size=60))
