@@ -184,6 +184,8 @@ In Studio, edit the prompt in the **Configuration panel** sidebar, test by chatt
 
 Rubrics live in `evaluate/evaluators/*.md` (e.g. `legal_correctness.md`, `tone.md`). Edit the markdown file and commit. No Python changes needed.
 
+Exception: from the CLI, `legal correctness` does not use its rubric file (the LangSmith UI evaluator still does). It checks each legal fact in the example plus fidelity to the reference answer, and takes the lowest component. To change those scores, edit the example's facts or reference answer. See `evaluation_guide/editing-and-results/evaluator-rubrics.qmd`.
+
 To test a rubric change without re-running the agent:
 
 ```bash

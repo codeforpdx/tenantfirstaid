@@ -60,7 +60,6 @@ def test_model_name():
 @pytest.mark.parametrize(
     "factory_name,rubric,feedback_key",
     [
-        ("legal_correctness_evaluator", "legal_correctness", "legal correctness"),
         ("tone_evaluator", "tone", "appropriate tone"),
         ("citation_accuracy_evaluator", "citation_accuracy", "citation accuracy"),
     ],

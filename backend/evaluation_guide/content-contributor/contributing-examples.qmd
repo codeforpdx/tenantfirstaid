@@ -89,7 +89,10 @@ The `facts` list is what the legal correctness evaluator checks. Each fact shoul
 
 - a single, specific legal claim (not a vague summary),
 - citable to a specific statute or code section if possible,
-- phrased as a statement of law, not a question.
+- phrased as a statement of law, not a question,
+- true on its own. The judge sees one fact at a time, so put any exception in the same
+  fact,
+- something a complete answer must say. Leaving out any legal fact lowers the score.
 
 **Good:** `"ORS 90.322 requires 24 hours written notice before entry for non-emergency inspections"`
 **Weak:** `"Landlord needs notice"`

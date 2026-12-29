@@ -4,8 +4,10 @@ title: "Evaluator Rubrics"
 
 # Editing evaluator rubrics
 
-LLM-as-judge evaluators (legal correctness, tone, citation accuracy) use scoring
-rubrics stored as markdown files in `evaluators/`:
+The tone and citation accuracy evaluators use scoring rubrics stored as markdown
+files in `evaluators/`. Legal correctness works differently from the command line: it
+[checks each key fact](#how-legal-correctness-is-scored). Its rubric file is still used
+by the [bound evaluator](../legal-contributor/bound-evaluators.qmd) in the LangSmith UI.
 
 ```
 evaluators/
@@ -23,6 +25,26 @@ also experiment with rubric wording in the LangSmith UI by binding an LLM-as-jud
 evaluator to your dataset — when you find wording you like, copy it back into the
 `.md` file and commit so everyone shares the same criteria (see
 [Bound Evaluators](../legal-contributor/bound-evaluators.qmd)).
+
+## How legal correctness is scored
+
+The command-line evaluator compares the answer with the example's `facts` and its
+reference answer. The score is the **lowest** component, so one strong part cannot
+hide a weak one:
+
+| Component | 1.0 | 0.5 | 0.0 |
+|---|---|---|---|
+| **Facts** | every fact is stated | a fact is left out | a fact is contradicted |
+| **Fidelity** to the reference answer | 75% or more | below 75% | never |
+
+- Only facts that state a law are checked: those citing `ORS`, `PCC`, `EC` or `OAR`, or
+  starting with "Oregon", "Portland" or "Eugene". Facts about the tenant are skipped.
+- `PCC` and "Portland" facts count only when the example's city is Portland, and `EC`
+  and "Eugene" facts only when it is Eugene. With no city, only state law counts.
+- The feedback comment lists the verdict for each fact, so it shows what to fix.
+
+To change a legal correctness score, edit the example's facts or reference answer. If
+a good answer scores 0.0, check the wording of the contradicted fact first.
 
 ## Testing rubric changes without re-running the agent
 

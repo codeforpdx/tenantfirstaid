@@ -8,6 +8,10 @@ for the tenant's specific situation.
 - Are procedural conditions material to the tenant acting on the advice included?
   (e.g., notice must be in writing, delivered by a specific method)
 
+**Tenant location:** the input's `city` and `state` say where the tenant lives.
+- If `city` is given, apply state law and that city's law. Ignore rules of other cities.
+- If `city` is null, consider only state law. Disregard every city rule, both in the response and in the reference outputs.
+
 **Known citation traps to check:**
 - **ORS 90.425 (abandoned personal property):** ORS 90.155 explicitly excludes ORS 90.425 from its general service rules. For abandoned property notices, delivery is governed by ORS 90.425(3) (personal delivery or first-class mail), not ORS 90.155. The standard three-day mail extension under ORS 90.160 does NOT apply. Penalize a response that cites ORS 90.155 as the delivery authority for ORS 90.425 notices, or that adds three days for mailed abandoned-property notices.
 

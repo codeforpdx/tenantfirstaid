@@ -171,11 +171,14 @@ Steps:
 2. Look at the score distribution: lots of 0.5 scores with some 0.0 and 1.0 suggests
    the judge is genuinely unsure. Many swings between 0.0 and 1.0 on the same output
    suggests the rubric doesn't distinguish those cases.
-3. Edit `evaluate/evaluators/legal_correctness.md` — add a concrete example of the
-   borderline case and specify which tier it should fall in.
+3. For tone, edit `evaluate/evaluators/tone.md` — add a concrete example of the
+   borderline case and specify which tier it should fall in. For legal correctness,
+   reword the example's unclear fact: the CLI judge
+   [checks facts](../editing-and-results/evaluator-rubrics.qmd#how-legal-correctness-is-scored)
+   and does not read a rubric file.
 4. Re-run the script against the same experiment to confirm σ drops.
 
-The rubric lives in a plain markdown file — no code change needed. See
+Both are plain text — no code change needed. See
 [Editing evaluator rubrics](../editing-and-results/evaluator-rubrics.qmd) for
 the file locations.
 

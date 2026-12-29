@@ -102,7 +102,7 @@ attached as feedback to each run in the experiment.
 
 | Setting | Value | Notes |
 |---|---|---|
-| **Feedback key** | `legal correctness` | The name shown in experiment results. Same key as the offline evaluator. The judges differ, so do not compare UI scores with CLI scores. |
+| **Feedback key** | `legal correctness` | The name shown in experiment results. Same key as the offline evaluator. The judge and the scoring method differ, so do not compare UI scores with CLI scores. |
 | **Description** | `Is the legal information accurate under Oregon tenant law?` | Optional but helpful for collaborators. |
 | **Feedback type** | **Continuous** | Numerical score within a range. The other options are **Boolean** and **Categorical**. |
 | **Range** | `0.0` – `1.0` | Matches the three-level scale of the offline evaluator (0.0 / 0.5 / 1.0). |
@@ -131,7 +131,8 @@ Repeat the steps above using the rubric from `evaluators/tone.md`, feedback key
 
 Results appear in the same Experiments view used by the offline CLI, with the same
 feedback keys. The scores are not directly comparable, because the UI and CLI
-use different judge models.
+use different judge models, and the CLI scores legal correctness
+[fact by fact](../editing-and-results/evaluator-rubrics.qmd#how-legal-correctness-is-scored).
 
 ::: {.callout-warning}
 The UI runs each example exactly once. The `--num-repetitions` option (useful for

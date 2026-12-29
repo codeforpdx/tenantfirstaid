@@ -91,6 +91,9 @@ The `facts` list is used by the legal correctness evaluator. Each fact should be
 - Verifiable against Oregon housing law.
 - A single, specific claim (not a vague summary).
 - Phrased as a statement, not a question.
+- True on its own. The judge sees one fact at a time, so put any exception in the same
+  fact.
+- Something a complete answer must say. Leaving out any legal fact lowers the score.
 
 Example of a **good** fact:
 `"ORS 90.365 allows rent reduction after 7 days written notice of the repair needed"`
