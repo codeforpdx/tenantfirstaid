@@ -152,9 +152,11 @@ def _decision_session() -> tuple[AuthorizedSession, str]:
     session: AuthorizedSession = AuthorizedSession(environment.load_credentials())
     # The waits double: 0, 2, 4, 8, 16, 32 and 64 seconds. Together they last about two
     # minutes, so they should outlast a rate limit that is counted per minute.
+    # The random extra delay keeps requests throttled together from retrying together.
     retry: Retry = Retry(
         total=7,
         backoff_factor=1.0,
+        backoff_jitter=2.0,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods={"POST"},
     )
