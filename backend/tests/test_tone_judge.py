@@ -154,8 +154,7 @@ def test_unknown_choice_raises() -> None:
     [
         "No sections at all.",
         # An option above the first section, after other text.
-        "Answer each question.\n\n- None (1.0): Fine.\n\n"
-        "## A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
+        "Answer each question.\n\n- None (1.0): Fine.\n\n## A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
         "## Hedging\n\nDoes it hedge?\n",
         "## Hedging\n\n- None (1.0): Fine.\n- Some (0.5): Not fine.\n",
         "## Hedging\n\nDoes it hedge?\n\n- None (1.0): Fine.\n- Some 0.5: Not fine.\n",
@@ -166,8 +165,7 @@ def test_unknown_choice_raises() -> None:
         # Two options with the same name.
         "## Hedging\n\nHedge?\n\n- None (1.0): Fine.\n- Some (0.5): A.\n- Some (0.0): B.\n",
         # A first heading, then a later one, without the space after "##".
-        "##A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n\n"
-        "## B\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
+        "##A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n\n## B\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
         "## A\n\nHedge?\n\n##B\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
         # Two sections with the same title.
         "## A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n" * 2,
