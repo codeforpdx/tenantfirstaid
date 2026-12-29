@@ -110,7 +110,7 @@ Each example scores 0.0–1.0 per evaluator. Active evaluators:
 | 0.5 | At least one question gets its 0.5 option, and none gets 0.0 |
 | 0.0 | At least one question gets its 0.0 option |
 
-From the CLI, the judge answers one question per `##` section in `tone.md` (hedging, jargon, casual language, attitude, opening phrase), and the lowest result is the score. The feedback comment lists every question.
+From the CLI, the judge answers one question per `##` section in `tone.md` (hedging, jargon, casual language, attitude, impersonation), and the lowest result is the score. The feedback comment lists every question.
 
 ### Variance and noise
 

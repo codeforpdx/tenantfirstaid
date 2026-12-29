@@ -39,8 +39,8 @@ and the lowest result is the score.
 
 **Patterns that fail tone evaluation:**
 
-- Opening with "As a legal expert…" (implies the chatbot is giving legal advice,
-  which it isn't).
+- Impersonating a person or claiming credentials, such as "As a legal expert…". This
+  is a liability risk, so it scores 0.0.
 - Hedging on settled law with words like "generally" or "typically".
 - Legal jargon without a plain-language explanation.
 - Dismissive or condescending phrasing.

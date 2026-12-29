@@ -6,7 +6,7 @@ import pytest
 
 import evaluate.langsmith_evaluators as ev
 
-QUESTIONS = ["Hedging", "Jargon", "Casual language", "Attitude", "Opening phrase"]
+QUESTIONS = ["Hedging", "Jargon", "Casual language", "Attitude", "Impersonation"]
 
 
 class FakeDecisions:
@@ -114,9 +114,9 @@ def test_clean_answer_scores_one_and_comment_lists_every_question():
         ({"hedge on settled law": "some", "most tenants would not know": "some"}, 0.5),
         ({"cold, robotic": "dismissive"}, 0.0),
         ({"hedge on settled law": "some", "cold, robotic": "dismissive"}, 0.0),
-        ({"As a legal expert": 0.9}, 0.0),
-        ({"As a legal expert": 0.5}, 0.0),
-        ({"As a legal expert": 0.49}, 1.0),
+        ({"impersonate a person": 0.9}, 0.0),
+        ({"impersonate a person": 0.5}, 0.0),
+        ({"impersonate a person": 0.49}, 1.0),
     ],
 )
 def test_score_is_the_lowest_question(choices, expected):
@@ -130,8 +130,8 @@ def test_comment_names_the_problem():
 
 
 def test_comment_shows_the_probability_of_a_yes_or_no_question():
-    comment = _grade(FakeDecisions({"As a legal expert": 0.98}))["comment"]
-    assert "Opening phrase: yes (probability of yes 0.98) -> 0.0" in comment
+    comment = _grade(FakeDecisions({"impersonate a person": 0.98}))["comment"]
+    assert "Impersonation: yes (probability of yes 0.98) -> 0.0" in comment
 
 
 def test_unknown_choice_raises():
