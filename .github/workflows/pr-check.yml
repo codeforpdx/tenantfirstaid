@@ -93,6 +93,8 @@ jobs:
 
   frontend-build:
     runs-on: ubuntu-latest
+    # Run in the same image as frontend/Dockerfile, so keep the two digests in step.
+    container: node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 
     permissions:
       contents: 'read'
@@ -103,13 +105,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set up Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -149,7 +144,7 @@ jobs:
         run: npm run build
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist
@@ -166,13 +161,13 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Download build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-dist
           path: frontend/dist
 
       - name: Run Lighthouse CI
-        uses: treosh/lighthouse-ci-action@v12
+        uses: treosh/lighthouse-ci-action@f7fbad214a576787230bb9581f4137bc3cbef008 #13.9.0
         with:
           configPath: frontend/lighthouserc.json
           uploadArtifacts: false
