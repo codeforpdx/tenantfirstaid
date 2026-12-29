@@ -24,6 +24,7 @@ from typing import (
     Mapping,
     NamedTuple,
     Optional,
+    Tuple,
     TypedDict,
     Union,
     assert_never,
@@ -139,7 +140,7 @@ def _decision_session() -> tuple[AuthorizedSession, str]:
     """Return a cached authorized session and project for the Decisions API.
 
     Building the session loads credentials, so construction is deferred to first
-    use. The session retries transient HTTP failures, including POST requests.
+    use. The session retries transient HTTP failures of its POST requests.
     """
     environment: GcpEnvironment = GcpEnvironment.from_env()
     session: AuthorizedSession = AuthorizedSession(environment.load_credentials())
@@ -147,7 +148,7 @@ def _decision_session() -> tuple[AuthorizedSession, str]:
         total=5,
         backoff_factor=1.0,
         status_forcelist=[429, 500, 502, 503, 504],
-        allowed_methods={"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"},
+        allowed_methods={"POST"},
     )
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session, environment.project
@@ -304,13 +305,18 @@ FIDELITY_SCALE: Final = Scale(
 MIN_FIDELITY: Final = 0.75
 
 
+def _city_name(city: OregonCity) -> str:
+    """Return the city's name as facts write it."""
+    return city.value.capitalize()
+
+
 def _states_law(fact: str) -> bool:
     """Return whether the fact states a legal rule, not a detail about the tenant."""
     if fact.startswith("Question"):
         return False
     return bool(
         re.search(r"\b(ORS|PCC|EC|OAR)\s*\d", fact)
-        or fact.startswith(("Oregon", "Portland", "Eugene"))
+        or fact.startswith(("Oregon", *map(_city_name, OregonCity)))
     )
 
 
@@ -318,11 +324,12 @@ def _city_rule_pattern(city: OregonCity) -> str:
     """Return a pattern for how a fact about the city's own rules starts."""
     match city:
         case OregonCity.PORTLAND:
-            return r"PCC|Portland"
+            code = "PCC"
         case OregonCity.EUGENE:
-            return r"EC(\b|\d)|Eugene"
+            code = r"EC(\b|\d)"
         case _:
             assert_never(city)
+    return f"{code}|{_city_name(city)}"
 
 
 @dataclass(frozen=True)
@@ -356,8 +363,10 @@ def _classify_fact(
     return LegalFact(text)
 
 
-def _judge_facts(answer_text: str, facts: List[LegalFact]) -> List[FactVerdict]:
-    """Return the verdict on each fact, judging every fact on its own."""
+def _judge_facts(
+    answer_text: str, facts: List[LegalFact]
+) -> List[Tuple[LegalFact, FactVerdict]]:
+    """Return each fact with its verdict, judging every fact on its own."""
     criteria: Dict[str, str] = {
         verdict: option.description for verdict, option in FACT_OPTIONS.items()
     }
@@ -373,8 +382,8 @@ def _judge_facts(answer_text: str, facts: List[LegalFact]) -> List[FactVerdict]:
         },
     )
     return [
-        FactVerdict(answers[f"fact{number}"]["choice"])
-        for number in range(1, len(facts) + 1)
+        (fact, FactVerdict(answers[f"fact{number}"]["choice"]))
+        for number, fact in enumerate(facts, 1)
     ]
 
 
@@ -438,8 +447,7 @@ def _grade_legal_correctness(
     else:
         details.append("Fidelity not checked: the example has no reference answer.")
     if facts:
-        verdicts: List[FactVerdict] = _judge_facts(answer_text, facts)
-        for legal_fact, verdict in zip(facts, verdicts, strict=True):
+        for legal_fact, verdict in _judge_facts(answer_text, facts):
             components.append(FACT_OPTIONS[verdict].grade)
             details.append(f"Fact {verdict} -> {components[-1]}: {legal_fact.text}")
     else:

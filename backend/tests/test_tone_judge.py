@@ -153,6 +153,9 @@ def test_unknown_choice_raises() -> None:
     "rubric",
     [
         "No sections at all.",
+        # An option above the first section, after other text.
+        "Answer each question.\n\n- None (1.0): Fine.\n\n"
+        "## A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
         "## Hedging\n\nDoes it hedge?\n",
         "## Hedging\n\n- None (1.0): Fine.\n- Some (0.5): Not fine.\n",
         "## Hedging\n\nDoes it hedge?\n\n- None (1.0): Fine.\n- Some 0.5: Not fine.\n",
@@ -173,5 +176,5 @@ def test_unknown_choice_raises() -> None:
 def test_malformed_rubric_raises(rubric: str, tmp_path: Path) -> None:
     (tmp_path / "tone.md").write_text(rubric)
     with patch.object(ev, "EVALUATORS_DIR", tmp_path):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"^tone\.md"):
             _grade(FakeDecisions())

@@ -100,7 +100,8 @@ def test_request_and_normalized_score() -> None:
 
     question = body["questions"]["rubric"]
     assert question["type"] == "score"
-    assert len(question["criteria"]) == 3
+    levels = [level.split(". ")[0] for level in question["criteria"]]
+    assert levels == ["Score 0.0", "Score 0.5", "Score 1.0"]
     rubric_text = (ev.EVALUATORS_DIR / "citation_accuracy.md").read_text().strip()
     assert rubric_text in question["instructions"]
 
