@@ -37,4 +37,4 @@ Is the response cold, robotic or overly formal toward the tenant? A direct, fact
 Does the response open by describing who or what is answering, as in "As a legal expert...", "As your housing advisor..." or "As an AI..."? Opening with the answer itself, or with a word of sympathy, does not count.
 
 - No (1.0): It starts some other way.
-- Yes (0.5): It starts with a phrase like that.
+- Yes (0.0): It starts with a phrase like that.
