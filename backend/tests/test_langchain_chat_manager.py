@@ -141,6 +141,9 @@ def test_tool_content_is_not_logged_above_debug(
         tool_calls=[
             {"name": "generate_letter", "args": {"letter": private}, "id": "1"}
         ],
+        invalid_tool_calls=[
+            {"name": "get_letter_template", "args": private, "id": "2", "error": None}
+        ],
     )
     result = ToolMessage(content=private, tool_call_id="1")
     mock_agent = MagicMock()
@@ -161,6 +164,7 @@ def test_tool_content_is_not_logged_above_debug(
 
     assert "Tool call: generate_letter" in caplog.text
     assert f"Tool result: {len(private)} characters" in caplog.text
+    assert "Invalid tool call: get_letter_template" in caplog.text
     assert private not in caplog.text
 
 

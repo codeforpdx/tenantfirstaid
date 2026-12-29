@@ -238,6 +238,11 @@ class LangChainChatManager:
                                     self.logger.info("Tool call: %s", b.get("name"))
                                     self.logger.debug(b)
 
+                        # Calls the Model got wrong are not among the content blocks.
+                        for call in m.invalid_tool_calls:
+                            self.logger.error("Invalid tool call: %s", call["name"])
+                            self.logger.debug(call)
+
                     # Messages sent back by a tool
                     case ToolMessage():
                         for b in m.content_blocks:
@@ -247,11 +252,6 @@ class LangChainChatManager:
                                         "Tool result: %d characters", len(b["text"])
                                     )
                                     self.logger.debug(b["text"])
-                                case "invalid_tool_call":
-                                    self.logger.error(
-                                        "Invalid tool call: %s", b.get("name")
-                                    )
-                                    self.logger.debug(b)
                                 case _:
                                     self.logger.debug(f"ToolMessage: {m}")
 
