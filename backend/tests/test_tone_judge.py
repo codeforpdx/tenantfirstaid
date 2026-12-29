@@ -160,6 +160,12 @@ def test_unknown_choice_raises() -> None:
         "## Hedging\n\nHedge?\n\n- None (1.0): Fine.\n- Some (0.5): Not\nfine.\n",
         # A score that is a typo for 0.5.
         "## Hedging\n\nHedge?\n\n- None (1.0): Fine.\n- Some (5.0): Not fine.\n",
+        # Two options with the same name.
+        "## Hedging\n\nHedge?\n\n- None (1.0): Fine.\n- Some (0.5): A.\n- Some (0.0): B.\n",
+        # A first heading, then a later one, without the space after "##".
+        "##A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n\n"
+        "## B\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
+        "## A\n\nHedge?\n\n##B\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n",
         # Two sections with the same title.
         "## A\n\nHedge?\n\n- No (1.0): Fine.\n- Yes (0.5): Not fine.\n" * 2,
     ],

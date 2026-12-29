@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from langsmith.evaluation import run_evaluator
 
 import evaluate.langsmith_evaluators as ev
 
@@ -55,6 +56,22 @@ def _call(evaluator: Callable[..., ev.Feedback]) -> ev.Feedback:
         },
         reference_outputs={"facts": "REFERENCE-TEXT"},
     )
+
+
+@pytest.mark.parametrize(
+    "factory,key",
+    [
+        (ev.legal_correctness_evaluator, "legal correctness"),
+        (ev.tone_evaluator, "appropriate tone"),
+        (ev.citation_accuracy_evaluator, "citation accuracy"),
+    ],
+)
+def test_langsmith_files_a_failed_judge_under_its_own_name(
+    factory: Callable[[], Callable[..., ev.Feedback]], key: str
+) -> None:
+    # LangSmith reads the name from the source, so only a literal one works.
+    evaluator: Any = factory()
+    assert getattr(run_evaluator(evaluator), "feedback_keys") == [key]
 
 
 def test_model_name() -> None:

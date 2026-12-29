@@ -16,7 +16,6 @@ from evaluate.langsmith_evaluators import (
     EVALUATOR_MODEL_NAME,
     # citation_accuracy_evaluator,
     # citation_format_evaluator,
-    # completeness_evaluator,
     legal_correctness_evaluator,
     # performance_evaluator,
     tone_evaluator,
@@ -154,7 +153,6 @@ def run_evaluation(
     ] = [
         # citation_accuracy_evaluator(),
         legal_correctness_evaluator(),
-        # completeness_evaluator,
         tone_evaluator(),
         # citation_format_evaluator,
         # tool_usage_evaluator,
@@ -195,6 +193,13 @@ def run_evaluation(
         scores = df[score_cols].mean() * 100
         scores.index = scores.index.str.removeprefix("feedback.")
         print(scores.to_string(float_format=lambda x: f"{x:.1f}%"))
+        for column, missing in df[score_cols].isna().sum().items():
+            if missing:
+                name = str(column).removeprefix("feedback.")
+                print(
+                    f"WARNING: {name} has no score for {missing} of {len(df)} answers. "
+                    "The averages leave them out. See the errors logged above."
+                )
     else:
         print("No feedback columns found.")
 

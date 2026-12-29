@@ -26,7 +26,7 @@ import asyncio
 import statistics
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from langsmith import Client
 from langsmith.schemas import Example, TracerSessionResult
@@ -35,7 +35,6 @@ from langsmith.types import Run
 from evaluate import tracing
 from evaluate.eval_history import write_variance_entry
 from evaluate.langsmith_evaluators import (
-    FeedbackKey,
     legal_correctness_evaluator,
     tone_evaluator,
 )
@@ -48,9 +47,9 @@ _PROGRESS_INTERVALS = 20
 # All available evaluators, keyed by their feedback_key. The values are factory
 # functions (not evaluators); call one to construct its evaluator on demand. This
 # keeps importing this module free of the judge's network side effect.
-_ALL_EVALUATORS: Dict[str, Callable[[], Callable[..., Any]]] = {
-    FeedbackKey.LEGAL_CORRECTNESS: legal_correctness_evaluator,
-    FeedbackKey.TONE: tone_evaluator,
+_ALL_EVALUATORS = {
+    "legal correctness": legal_correctness_evaluator,
+    "appropriate tone": tone_evaluator,
 }
 
 
@@ -155,7 +154,7 @@ def measure_evaluator_variance(
         unknown = set(evaluator_names) - set(_ALL_EVALUATORS)
         if unknown:
             raise ValueError(
-                f"Unknown evaluator(s): {unknown}. Available: {[str(key) for key in _ALL_EVALUATORS]}"
+                f"Unknown evaluator(s): {unknown}. Available: {list(_ALL_EVALUATORS)}"
             )
         selected_names = list(evaluator_names)
     else:
@@ -422,7 +421,7 @@ def main() -> None:
         nargs="+",
         default=None,
         metavar="NAME",
-        help=f"Evaluator(s) to run. Available: {[str(key) for key in _ALL_EVALUATORS]}. Defaults to all.",
+        help=f"Evaluator(s) to run. Available: {list(_ALL_EVALUATORS)}. Defaults to all.",
     )
     parser.add_argument(
         "--scenario",

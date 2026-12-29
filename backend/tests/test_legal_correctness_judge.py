@@ -209,3 +209,15 @@ def test_comment_lists_each_skipped_fact_and_why() -> None:
     comment = _grade(FakeDecisions(), [ORS, tenant_detail, other_city])["comment"]
     assert f"Skipped fact, not read as a legal rule: {tenant_detail}" in comment
     assert f"Skipped fact, another city's rule: {other_city}" in comment
+
+
+def test_a_city_code_without_a_space_is_still_that_citys_rule() -> None:
+    comment = _grade(FakeDecisions(), [ORS, "EC8.425 requires notice."])["comment"]
+    assert "Skipped fact, another city's rule: EC8.425 requires notice." in comment
+
+
+def test_comment_says_when_a_component_was_not_checked() -> None:
+    comment = _grade(FakeDecisions(), [ORS], reference=False)["comment"]
+    assert "Fidelity not checked" in comment
+    comment = _grade(FakeDecisions(), NOT_LAW)["comment"]
+    assert "Facts not checked" in comment
