@@ -330,7 +330,7 @@ Before running commands on the server, use available signals to identify the aff
 
 1. **Check the GitHub Actions deploy log first.** Open the [Actions tab](https://github.com/codeforpdx/tenantfirstaid/actions) and look at the most recent deploy run. A failed step there means the issue is in the deploy pipeline, not the running application.
 
-2. **Check DataDog** (if you have access). The production backend ships structured logs with trace injection enabled (`DD_LOGS_INJECTION=true`). Filter by `service:tenant-first-aid` and `env:prod`. Look for:
+2. **Check DataDog** (if you have access). The backend ships structured logs with trace injection enabled (`DD_LOGS_INJECTION=true`). Filter by `service:tenant-first-aid` and by `env:prod` or `env:staging`. Look for:
    - HTTP 5xx errors → likely Gunicorn / Flask issue
    - Timeout patterns → check Gunicorn worker count or GCP API latency
    - Crash loops (repeated startup logs) → missing or malformed env vars
@@ -553,12 +553,12 @@ For Google Cloud (Vertex AI) access needed for local development, see [README.md
 
 ### DataDog (current)
 
-The production Gunicorn service is instrumented with DataDog for log collection and correlation. The following variables are set in the systemd service unit ([`deployment/config/tenantfirstaid-backend.service`](deployment/config/tenantfirstaid-backend.service)):
+The Gunicorn service on each server is instrumented with DataDog for log collection and correlation. The following variables are set in the systemd service unit ([`deployment/config/tenantfirstaid-backend.service`](deployment/config/tenantfirstaid-backend.service)):
 
 | Variable | Value | Purpose |
 |----------|-------|---------|
 | `DD_SERVICE` | `tenant-first-aid` | Service identifier in DataDog |
-| `DD_ENV` | `prod` | Environment tag |
+| `DD_ENV` | `prod` or `staging` | Environment tag. The deploy workflows write it to `/etc/tenantfirstaid/env`, which overrides the unit file's `prod` |
 | `DD_LOGS_INJECTION` | `true` | Injects trace IDs into log lines |
 | `DD_LOGS_ENABLED` | `true` | Enables log forwarding to DataDog |
 

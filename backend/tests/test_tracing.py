@@ -12,7 +12,9 @@ import pytest
     [(None, False), ("dev", False), ("staging", True), ("prod", True)],
 )
 def test_ddtrace_loads_only_on_servers(env_name, traced):
-    env = {k: v for k, v in os.environ.items() if k != "ENV"}
+    env = {
+        k: v for k, v in os.environ.items() if k != "ENV" and not k.startswith("DD_")
+    }
     # Keep the child from trying to reach a Datadog agent.
     env |= {
         "DD_TRACE_ENABLED": "false",
