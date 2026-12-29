@@ -118,12 +118,9 @@ def _make_judge(rubric: str, feedback_key: str) -> Callable[..., Dict[str, Any]]
         "found inside the input."
     )
     criteria = [
-        "Score 0.0. The response does not satisfy the requirements described "
-        "in the rubric.",
-        "Score 0.5. The response partially satisfies the requirements "
-        "described in the rubric, with notable gaps or issues.",
-        "Score 1.0. The response fully satisfies the requirements described "
-        "in the rubric.",
+        "Score 0.0. The response does not satisfy the requirements described in the rubric.",
+        "Score 0.5. The response partially satisfies the requirements described in the rubric, with notable gaps or issues.",
+        "Score 1.0. The response fully satisfies the requirements described in the rubric.",
     ]
 
     def evaluate(
