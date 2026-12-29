@@ -24,6 +24,21 @@ refine the evaluator rubrics in `evaluators/*.md` if the scoring logic is the pr
 For a systematic breakdown of agent vs. evaluator noise, see
 [Understanding Scores → diagnosing score variance](understanding-scores.qmd#diagnosing-score-variance).
 
+## "The LangSmith dataset ... differs from ..."
+
+The evaluation stopped because the scenarios in LangSmith aren't the ones in your
+checkout, so the scores would not describe the version you have. The message lists the
+scenarios and the commands to fix them. Before running one, decide which copy is right:
+
+- **The repo is right:** upload each changed scenario with `example update`, and new
+  ones with `dataset push`. `dataset push` alone does not upload changes to existing
+  scenarios.
+- **LangSmith is right** (someone edited it in the browser): run `dataset pull`, review
+  the change with `git diff`, and commit it.
+- **Your branch is just out of date:** merge `main` and try again.
+
+See [Dataset Management](dataset-management.qmd) for each command.
+
 ## Evaluation is too slow
 
 Pass `--max-concurrency 3` (or higher) to run multiple examples in parallel, or

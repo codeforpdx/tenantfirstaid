@@ -20,6 +20,21 @@ uv run run-langsmith-evaluation \
 Results appear in the LangSmith dashboard under your dataset's Experiments tab (see
 [Viewing & Comparing Results](../editing-and-results/viewing-results.qmd)).
 
+## Checks before the run
+
+Before it generates any answers, the command compares `tenant-legal-qa-scenarios` in
+LangSmith with `dataset-tenant-legal-qa-examples.jsonl` in your checkout. If they
+differ, it stops, lists the scenarios, and prints the commands that would fix it. It
+never changes the dataset itself.
+
+To run anyway, for example to try out an example you haven't uploaded, pass
+`--allow-dataset-mismatch`. The experiment's metadata then records which scenarios
+differed, under "Dataset matches repo". A dataset with any other name has no copy in
+the repo, so it is recorded as "not checked".
+
+The command also warns you about uncommitted changes. The run still works, but
+`langsmith-dataset history baseline` will ignore it.
+
 ## CI/CD
 
 PRs from forked repos don't have access to repository secrets (including
