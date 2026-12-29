@@ -263,7 +263,7 @@ class GcpEnvironment:
     may want to report differently from a missing variable.
     """
 
-    def load_credentials(self) -> "Credentials | service_account.Credentials":
+    def load_credentials(self) -> Credentials | service_account.Credentials:
         """Load the credentials this environment names.
 
         Raises:
@@ -273,7 +273,7 @@ class GcpEnvironment:
         return load_gcp_credentials(self.credentials_source)
 
     @classmethod
-    def from_env(cls) -> "GcpEnvironment":
+    def from_env(cls) -> GcpEnvironment:
         """Read and validate the GCP identity variables.
 
         Raises:

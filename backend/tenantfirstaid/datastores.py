@@ -118,7 +118,7 @@ class CorpusConfig:
     """Datastore name -> id, parsed from every ``VERTEX_AI_DATASTORE_*`` variable."""
 
     @classmethod
-    def from_env(cls, gcp: GcpEnvironment | None = None) -> "CorpusConfig":
+    def from_env(cls, gcp: GcpEnvironment | None = None) -> CorpusConfig:
         """Read the corpus configuration from the environment.
 
         Args:

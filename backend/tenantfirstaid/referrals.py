@@ -59,7 +59,7 @@ class HoursBlock(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _end_after_start(self) -> "HoursBlock":
+    def _end_after_start(self) -> HoursBlock:
         if self.end <= self.start:
             raise ValueError(f"end ({self.end}) must be after start ({self.start})")
         return self

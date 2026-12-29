@@ -304,7 +304,7 @@ def measure_evaluator_variance(
                 per_run_scores[eval_name].append(scores_for_run)
 
         flat_scores: Dict[str, List[float]] = {
-            name: [s for run_scores in per_run_scores[name] for s in run_scores]
+            name: [*run_scores for run_scores in per_run_scores[name]]
             for name in evaluators
         }
         scenarios.append(

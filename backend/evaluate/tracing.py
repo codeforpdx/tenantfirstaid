@@ -23,7 +23,7 @@ class LangsmithConfig:
     """
 
     @classmethod
-    def from_env(cls) -> "LangsmithConfig":
+    def from_env(cls) -> LangsmithConfig:
         """Read the LangSmith settings from the same snapshot its siblings read.
 
         Call this where a client is built rather than binding the result at

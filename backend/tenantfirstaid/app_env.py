@@ -16,7 +16,7 @@ class AppEnv(StrEnum):
     """The production server."""
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> "AppEnv":
+    def from_env(cls, env: Mapping[str, str] | None = None) -> AppEnv:
         """Read ``ENV``.
 
         Args:

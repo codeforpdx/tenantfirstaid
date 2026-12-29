@@ -111,7 +111,7 @@ class LangChainChatManager:
         city: Optional[OregonCity],
         state: UsaState,
         thread_id: Optional[str],
-    ) -> Generator[ContentBlock, Any, None]:
+    ) -> Generator[ContentBlock, Any]:
         """Generate streaming response using LangChain agent.
 
         Args:
@@ -154,7 +154,7 @@ class LangChainChatManager:
                     yielded_any = True
                     yield chunk
                 return
-            except (httpcore.ReadError, httpx.ReadError, ConnectionError):
+            except httpcore.ReadError, httpx.ReadError, ConnectionError:
                 # Don't retry after partial output — the client would receive duplicates.
                 if attempt >= self._MAX_STREAM_RETRIES or yielded_any:
                     raise
@@ -165,7 +165,7 @@ class LangChainChatManager:
         city: Optional[OregonCity],
         state: UsaState,
         config: RunnableConfig,
-    ) -> Generator[ContentBlock, Any, None]:
+    ) -> Generator[ContentBlock, Any]:
         """Stream agent output for a single attempt without retry logic.
 
         Processes the agent stream in ``["updates", "custom"]`` mode and yields
