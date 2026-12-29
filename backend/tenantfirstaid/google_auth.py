@@ -29,6 +29,7 @@ from google.api_core.client_options import ClientOptions
 from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
 
+from .app_env import AppEnv
 from .logger import temporary_formatted_handler
 
 logger = logging.getLogger(__name__)
@@ -232,9 +233,11 @@ def load_env_file() -> Mapping[str, str]:
     """
     if _ENV_PATH.exists():
         load_dotenv(dotenv_path=_ENV_PATH, override=True)
-    elif os.environ.get("ENV", "dev") == "dev":
-        # Deployed servers set ENV and take their settings from systemd, so a
-        # missing file is only worth reporting in development.
+    # Parsed even when nothing is logged, so that a bad ENV stops startup.
+    app_env = AppEnv.from_env()
+    # Deployed servers take their settings from systemd, so a missing file is
+    # only worth reporting in development.
+    if not _ENV_PATH.exists() and app_env is AppEnv.DEV:
         with temporary_formatted_handler(logger):
             logger.warning(
                 "No .env file found at %s, proceeding with existing environment variables.",

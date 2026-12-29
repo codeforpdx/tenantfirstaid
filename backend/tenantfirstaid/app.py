@@ -13,6 +13,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_mailman import Mail
 
+from .app_env import AppEnv
 from .chat import ChatView
 from .feedback import send_feedback
 from .google_auth import load_env_file
@@ -41,7 +42,7 @@ ALLOWED_ORIGINS = [
 ]
 """CORS allowed origins for production. Expanded with localhost during development."""
 
-if os.getenv("ENV", "dev") == "dev":
+if AppEnv.from_env(load_env_file()) is AppEnv.DEV:
     ALLOWED_ORIGINS.extend(
         [
             "http://localhost:3000",

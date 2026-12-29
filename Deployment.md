@@ -262,7 +262,7 @@ Secrets exist in two places:
 | `BACKEND_DIR` | Path to `backend/` within the repository | [deploy.production.yml](.github/workflows/deploy.production.yml), [deploy.staging.yml](.github/workflows/deploy.staging.yml) |
 | `REMOTE_APP_DIR` | Deployment root on the server (e.g. `/var/www/tenantfirstaid`) | [deploy.production.yml](.github/workflows/deploy.production.yml), [deploy.staging.yml](.github/workflows/deploy.staging.yml) |
 | `SERVICE_NAME` | Systemd service name (e.g. `tenantfirstaid-backend`) | [deploy.production.yml](.github/workflows/deploy.production.yml), [deploy.staging.yml](.github/workflows/deploy.staging.yml) |
-| `ENV` | Runtime environment label (`prod` / `staging`) | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/app.py](backend/tenantfirstaid/app.py) |
+| `ENV` | Runtime environment: `prod` or `staging` on a server, `dev` locally. Unset means `dev`, and any other value stops the backend from starting | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/app.py](backend/tenantfirstaid/app.py) |
 | `DB_PORT` | ⚠️ Database port — **not read by any current application code** | [deploy.production.yml](.github/workflows/deploy.production.yml) (env file only) |
 | `MAIL_PORT` | SMTP port | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/app.py](backend/tenantfirstaid/app.py) |
 | `MAIL_SERVER` | SMTP server hostname | [deploy.production.yml](.github/workflows/deploy.production.yml), [backend/tenantfirstaid/app.py](backend/tenantfirstaid/app.py) |

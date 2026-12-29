@@ -32,7 +32,8 @@ def isolated_logger(request) -> Iterator[logging.Logger]:
 
 def test_logger_module_does_not_import_constants():
     # logger.py must stay free of project imports so that constants.py
-    # (which imports logger) can't create an import cycle.
+    # (which imports logger) can't create an import cycle. app_env is the one
+    # exception, because it imports nothing from the project.
     source = Path(logger_module.__file__).read_text()
     tree = ast.parse(source)
     offenders: list[str] = []
@@ -46,6 +47,7 @@ def test_logger_module_does_not_import_constants():
             # relative (`from .X import Y`) forms.
             if node.level > 0 or (node.module or "").startswith("tenantfirstaid"):
                 offenders.append(node.module or f"(relative level {node.level})")
+    offenders = [name for name in offenders if name != "app_env"]
     assert not offenders, (
         f"tenantfirstaid.logger must not import from the project; found: {offenders}"
     )

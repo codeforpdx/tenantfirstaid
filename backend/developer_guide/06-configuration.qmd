@@ -13,8 +13,11 @@ result does not depend on the current working directory or get re-read on later
 calls; `config.py` then composes the three configuration classes below into a
 module-level singleton (`SINGLETON`). If `.env` is absent, `load_env_file()`
 falls back to the ambient environment — the normal case in deployment, where
-secrets come from systemd rather than a file. It logs a warning only when `ENV`
-is `dev` or unset.
+secrets come from systemd rather than a file. It logs a warning only in
+development.
+
+`ENV` is read into `AppEnv` (`app_env.py`): `dev`, `staging` or `prod`, with unset
+meaning `dev`. Any other value stops startup.
 
 `SINGLETON` composes three readers, each addressable on its own without building
 the whole singleton: `GcpEnvironment.from_env()` in `google_auth.py` (project,
@@ -72,7 +75,7 @@ for how these values are managed in production.
 
 Logging is centralized in `logger.py`. Entrypoints (`app.py`, the evaluation
 runner) call `configure_logging()` once to install a single stderr handler with a
-shared format. The level defaults to `DEBUG` when `ENV=dev` and `INFO` otherwise.
+shared format. The level defaults to `DEBUG` in development and `INFO` otherwise.
 
 The formatter colorizes `WARNING`/`ERROR`/`CRITICAL` level names only when stderr
 is a TTY, so log files and CI captures stay free of ANSI escapes.
