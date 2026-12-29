@@ -40,7 +40,11 @@ class FakeDecisions:
             for text, override in self.choices.items():
                 if text in question["instructions"]:
                     choice = override
-            answers[name] = {"type": "choice", "choice": choice}
+            answers[name] = {
+                "type": "choice",
+                "choice": choice,
+                "probabilities": {choice: 0.9},
+            }
         response = MagicMock()
         response.json.return_value = {"answers": answers}
         return response

@@ -147,6 +147,18 @@ def test_nonsense_reply_scores_zero(probability: float, expected: float) -> None
     assert ("the reply is nonsense" in result["comment"]) == (expected == 0.0)
 
 
+def test_nonsense_and_facts_share_one_request() -> None:
+    # Text that questions share is billed once per request.
+    fake = FakeDecisions()
+    _grade(fake, [ORS, BEFORE])
+    asked = [set(body["questions"]) for body in fake.bodies]
+    assert asked == [{"nonsense", "fact1", "fact2"}, {"fidelity", "conflict"}]
+
+
+def test_nonsense_is_checked_when_no_fact_applies() -> None:
+    assert _grade(FakeDecisions(nonsense=0.9), NOT_LAW)["score"] == 0.0
+
+
 @pytest.mark.parametrize("probability,expected", [(0.5, 0.0), (0.49, 1.0)])
 def test_conflict_with_the_reference_answer_scores_zero(
     probability: float, expected: float
@@ -193,8 +205,8 @@ def test_an_empty_reply_does_not_hide_a_broken_example() -> None:
 def test_comment_names_each_fact_verdict_and_the_fidelity() -> None:
     comment = _grade(FakeDecisions({ORS: "omitted"}, 3.2), [ORS, BEFORE])["comment"]
     lines = comment.splitlines()
-    assert any("omitted" in line and ORS in line for line in lines)
-    assert any("stated" in line and BEFORE in line for line in lines)
+    assert f"Fact omitted (probability 0.90) -> 0.5: {ORS}" in lines
+    assert f"Fact stated (probability 0.90) -> 1.0: {BEFORE}" in lines
     assert "80%" in comment
 
 

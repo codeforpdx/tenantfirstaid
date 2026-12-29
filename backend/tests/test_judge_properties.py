@@ -36,7 +36,14 @@ ANY_JSON = st.recursive(
 # A reply of the right shape whose answer may hold a wrong value.
 NEAR_REPLY = st.builds(
     lambda answer: {"answers": {"q": answer}},
-    st.dictionaries(st.sampled_from(["choice", "score", "noul"]), ANY_JSON),
+    st.dictionaries(st.sampled_from(["choice", "score", "noul"]), ANY_JSON)
+    | st.fixed_dictionaries(
+        {
+            "choice": st.sampled_from("abc"),
+            "probabilities": ANY_JSON
+            | st.dictionaries(st.sampled_from("abc"), ANY_JSON | st.floats(0, 1)),
+        }
+    ),
 )
 
 
@@ -59,6 +66,7 @@ def test_any_reply_gives_a_usable_answer_or_an_error(
     value: Any = dict(result.value["q"])[question["type"]]
     if question["type"] == "choice":
         assert value in ("a", "b")
+        assert 0 <= result.value["q"]["probabilities"][value] <= 1 + 1e-5
     else:
         assert not isinstance(value, bool) and math.isfinite(value)
         highest = 2 if question["type"] == "score" else 1
@@ -106,7 +114,10 @@ def test_legal_score_is_zero_for_no_answer_and_else_the_lowest_component(
             "conflict": {"noul": conflict},
         }
         for number, verdict in enumerate(verdicts, 1):
-            answers[f"fact{number}"] = {"choice": verdict.value}
+            answers[f"fact{number}"] = {
+                "choice": verdict.value,
+                "probabilities": {verdict.value: 0.9},
+            }
         response = MagicMock()
         response.json.return_value = {"answers": answers}
         return response

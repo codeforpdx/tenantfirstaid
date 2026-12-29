@@ -167,6 +167,14 @@ def _decision_session() -> tuple[AuthorizedSession, str]:
 EVALUATORS_DIR: Final = Path(__file__).parent / "evaluators"
 
 
+def _is_number(value: Any, highest: int) -> bool:
+    """Return whether the value is a number from zero to the highest allowed."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    # The value may be an average, so allow for rounding at both ends.
+    return -1e-6 <= value <= highest + 1e-6
+
+
 def _is_answered(question: DecisionQuestion, answer: Any) -> bool:
     """Return whether the answer holds a value that the question allows."""
     if not isinstance(answer, dict):
@@ -174,12 +182,16 @@ def _is_answered(question: DecisionQuestion, answer: Any) -> bool:
     # Each answer holds its value under the name of its question's type.
     value: Any = answer.get(question["type"])
     if question["type"] == "choice":
-        return isinstance(value, str) and value in question["criteria"]
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
-    highest: int = len(question["criteria"]) - 1 if question["type"] == "score" else 1
-    # The value may be an average, so allow for rounding at both ends.
-    return -1e-6 <= value <= highest + 1e-6
+        probabilities: Any = answer.get("probabilities")
+        return (
+            isinstance(value, str)
+            and value in question["criteria"]
+            and isinstance(probabilities, dict)
+            and _is_number(probabilities.get(value), 1)
+        )
+    return _is_number(
+        value, len(question["criteria"]) - 1 if question["type"] == "score" else 1
+    )
 
 
 def _ask(
@@ -423,40 +435,50 @@ def _classify_fact(
     return LegalFact(text)
 
 
-def _judge_nonsense(answer_text: str) -> Result[float]:
-    """Return the probability that the reply is nonsense."""
-    answers = _ask(answer_text, {"nonsense": NONSENSE_QUESTION})
-    if isinstance(answers, Err):
-        return answers
-    return Ok(answers.value["nonsense"]["noul"])
+class JudgedFact(NamedTuple):
+    """The judge's verdict on one fact, and how likely it finds that verdict."""
+
+    fact: LegalFact
+    verdict: FactVerdict
+    probability: float
 
 
-def _judge_facts(
-    answer_text: str, facts: List[LegalFact]
-) -> Result[List[Tuple[LegalFact, FactVerdict]]]:
-    """Return each fact with its verdict, judging every fact on its own."""
+class ReplyVerdict(NamedTuple):
+    """What the judge says about a reply without seeing the reference answer."""
+
+    # The probability that the reply is nonsense.
+    nonsense: float
+    facts: List[JudgedFact]
+
+
+def _judge_reply(answer_text: str, facts: List[LegalFact]) -> Result[ReplyVerdict]:
+    """Check the reply for nonsense, and against each fact on its own.
+
+    One request asks all of this, because text that questions share is billed once
+    per request. The reference answer needs another request: seeing it changes the
+    verdicts on the facts.
+    """
     criteria: Dict[str, str] = {
         verdict: option.description for verdict, option in FACT_OPTIONS.items()
     }
-    answers = _ask(
-        answer_text,
-        {
-            f"fact{number}": {
-                "type": "choice",
-                "instructions": FACT_INSTRUCTIONS_TEMPLATE.format(fact=fact.text),
-                "criteria": criteria,
-            }
-            for number, fact in enumerate(facts, 1)
-        },
-    )
+    questions: Dict[str, DecisionQuestion] = {"nonsense": NONSENSE_QUESTION}
+    for number, fact in enumerate(facts, 1):
+        questions[f"fact{number}"] = {
+            "type": "choice",
+            "instructions": FACT_INSTRUCTIONS_TEMPLATE.format(fact=fact.text),
+            "criteria": criteria,
+        }
+    answers = _ask(answer_text, questions)
     if isinstance(answers, Err):
         return answers
-    return Ok(
-        [
-            (fact, FactVerdict(answers.value[f"fact{number}"]["choice"]))
-            for number, fact in enumerate(facts, 1)
-        ]
-    )
+    judged: List[JudgedFact] = []
+    for number, fact in enumerate(facts, 1):
+        answer: DecisionAnswer = answers.value[f"fact{number}"]
+        choice: str = answer["choice"]
+        judged.append(
+            JudgedFact(fact, FactVerdict(choice), answer["probabilities"][choice])
+        )
+    return Ok(ReplyVerdict(answers.value["nonsense"]["noul"], judged))
 
 
 class ReferenceVerdict(NamedTuple):
@@ -485,22 +507,20 @@ def _judge_against_reference(answer_text: str, golden: str) -> Result[ReferenceV
     )
 
 
-def _find_no_answer(reply: str, answer_text: str) -> Result[Optional[str]]:
-    """Return why the reply is no answer at all, or None when it is one."""
-    if not reply.strip():
-        return Ok("the reply is empty")
-    nonsense = _judge_nonsense(answer_text)
-    if isinstance(nonsense, Err):
-        return nonsense
-    if nonsense.value >= NOUL_CUTOFF:
-        return Ok(f"the reply is nonsense (probability {nonsense.value:.2f})")
-    return Ok(None)
-
-
 def _grade_components(
     answer_text: str, golden: str, facts: List[LegalFact]
 ) -> Result[Tuple[List[Grade], List[str]]]:
-    """Return the grade of each component, and a comment line about each."""
+    """Return the grade of each component, and a comment line about each.
+
+    Nonsense gets 0.0 whatever its other verdicts are.
+    """
+    judged = _judge_reply(answer_text, facts)
+    if isinstance(judged, Err):
+        return judged
+    nonsense: float = judged.value.nonsense
+    if nonsense >= NOUL_CUTOFF:
+        problem = f"the reply is nonsense (probability {nonsense:.2f})"
+        return Ok(([Grade.FAIL], [f"Nothing else counted: {problem}."]))
     components: List[Grade] = []
     details: List[str] = []
     if golden:
@@ -523,16 +543,13 @@ def _grade_components(
         details.append(
             "Conflict and fidelity not checked: the example has no reference answer."
         )
-    if facts:
-        verdicts = _judge_facts(answer_text, facts)
-        if isinstance(verdicts, Err):
-            return verdicts
-        for legal_fact, fact_verdict in verdicts.value:
-            components.append(FACT_OPTIONS[fact_verdict].grade)
-            details.append(
-                f"Fact {fact_verdict} -> {components[-1]}: {legal_fact.text}"
-            )
-    else:
+    for fact, fact_verdict, probability in judged.value.facts:
+        components.append(FACT_OPTIONS[fact_verdict].grade)
+        details.append(
+            f"Fact {fact_verdict} (probability {probability:.2f}) "
+            f"-> {components[-1]}: {fact.text}"
+        )
+    if not facts:
         details.append("Facts not checked: the example has none that apply.")
     return Ok((components, details))
 
@@ -582,10 +599,13 @@ def _grade_legal_correctness(
         query=inputs["query"],
         response=reply,
     )
-    if problem := unwrap(_find_no_answer(reply, answer_text)):
-        components, details = [Grade.FAIL], [f"Nothing else checked: {problem}."]
-    else:
+    if reply.strip():
         components, details = unwrap(_grade_components(answer_text, golden, facts))
+    else:
+        components, details = (
+            [Grade.FAIL],
+            ["Nothing else checked: the reply is empty."],
+        )
     score: float = float(min(components))
     return {
         "key": "legal correctness",

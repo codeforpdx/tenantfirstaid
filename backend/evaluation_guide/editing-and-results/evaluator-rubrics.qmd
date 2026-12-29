@@ -42,13 +42,18 @@ hide a weak one:
   such as a different number, deadline or amount. Leaving something out is not a conflict.
   An error in the reference answer can therefore give a correct reply 0.0.
 - An empty reply, or one that is nonsense (random characters, meaningless words, or text
-  unrelated to the question), scores 0.0 and nothing else is checked.
+  unrelated to the question), scores 0.0 whatever the other checks say.
 - Only facts that state a law are checked: those citing `ORS`, `PCC`, `EC` or `OAR`, or
   starting with "Oregon", "Portland" or "Eugene". Facts about the tenant are skipped.
 - A fact that cites `PCC` or starts with "Portland" counts only when the example's city is
   Portland, and one that cites `EC` or starts with "Eugene" only when it is Eugene. With
   no city, only state law counts.
-- The feedback comment lists the verdict for each fact, so it shows what to fix.
+- The judge gets two requests per answer. One holds the answer, with the nonsense question
+  and a question about each fact. The other adds the reference answer, for fidelity and
+  conflict. They stay apart because seeing the reference answer changes the fact verdicts.
+- The feedback comment lists the verdict for each fact, so it shows what to fix. It also
+  gives the judge's probability for that verdict. A low one, such as 0.36, is a close call:
+  the wording of the fact or the answer may be unclear.
 
 To change a legal correctness score, edit the example's facts or reference answer. If
 a good answer scores 0.0, first check the contradicted fact, or the reference answer if the
