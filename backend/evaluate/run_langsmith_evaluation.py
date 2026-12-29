@@ -13,6 +13,7 @@ from langsmith import Client, evaluate
 from evaluate import tracing
 from evaluate.eval_history import write_run_entry
 from evaluate.langsmith_evaluators import (
+    EVALUATOR_MODEL_NAME,
     # citation_accuracy_evaluator,
     # citation_format_evaluator,
     # completeness_evaluator,
@@ -178,6 +179,7 @@ def run_evaluation(
             "LLM thinking level": thinking.get("thinking_level"),
             "LLM thinking budget": thinking.get("thinking_budget"),
             "RAG Data Stores": SINGLETON.VERTEX_AI_DATASTORES,
+            "Judge model name": EVALUATOR_MODEL_NAME,
         },
         max_concurrency=max_concurrency,
     )

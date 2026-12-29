@@ -132,7 +132,8 @@ Repeat the steps above using the rubric from `evaluators/tone.md`, feedback key
 Results appear in the same Experiments view used by the offline CLI, with the same
 feedback keys. The scores are not directly comparable, because the UI and CLI
 use different judge models, and the CLI scores legal correctness
-[fact by fact](../editing-and-results/evaluator-rubrics.qmd#how-legal-correctness-is-scored).
+[fact by fact](../editing-and-results/evaluator-rubrics.qmd#how-legal-correctness-is-scored)
+and tone [question by question](../editing-and-results/evaluator-rubrics.qmd#how-tone-is-scored).
 
 ::: {.callout-warning}
 The UI runs each example exactly once. The `--num-repetitions` option (useful for

@@ -48,7 +48,10 @@ def _clear_caches():
 def _call(evaluator):
     return evaluator(
         inputs={"query": "QUERY-TEXT"},
-        outputs={"output": "OUTPUT-TEXT"},
+        outputs={
+            "Model-Under-Test Output": "OUTPUT-TEXT",
+            "Model-Under-Test System Prompt": "SYSTEM-PROMPT-TEXT",
+        },
         reference_outputs={"facts": "REFERENCE-TEXT"},
     )
 
@@ -57,21 +60,14 @@ def test_model_name():
     assert ev.EVALUATOR_MODEL_NAME == "gemini-decision-2"
 
 
-@pytest.mark.parametrize(
-    "factory_name,rubric,feedback_key",
-    [
-        ("tone_evaluator", "tone", "appropriate tone"),
-        ("citation_accuracy_evaluator", "citation_accuracy", "citation accuracy"),
-    ],
-)
-def test_request_and_normalized_score(factory_name, rubric, feedback_key):
+def test_request_and_normalized_score():
     session = MagicMock()
     session.post.return_value = _response(_answer(1.5))
 
     with patch.object(ev, "_decision_session", return_value=(session, "proj")):
-        result = _call(getattr(ev, factory_name)())
+        result = _call(ev.citation_accuracy_evaluator())
 
-    assert result["key"] == feedback_key
+    assert result["key"] == "citation accuracy"
     assert result["score"] == pytest.approx(0.75)
     assert "0.7" in result["comment"]
 
@@ -84,11 +80,14 @@ def test_request_and_normalized_score(factory_name, rubric, feedback_key):
     assert body["model"] == "gemini-decision-2"
     for text in ("QUERY-TEXT", "OUTPUT-TEXT", "REFERENCE-TEXT"):
         assert text in body["input"]
+    # The judge ignores instructions in the input, so the input holds only data.
+    for text in ("SYSTEM-PROMPT-TEXT", "Disregard", "to help you evaluate"):
+        assert text not in body["input"]
 
     question = body["questions"]["rubric"]
     assert question["type"] == "score"
     assert len(question["criteria"]) == 3
-    rubric_text = (ev.EVALUATORS_DIR / f"{rubric}.md").read_text().strip()
+    rubric_text = (ev.EVALUATORS_DIR / "citation_accuracy.md").read_text().strip()
     assert rubric_text in question["instructions"]
 
 

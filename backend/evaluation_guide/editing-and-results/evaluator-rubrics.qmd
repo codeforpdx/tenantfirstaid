@@ -4,8 +4,8 @@ title: "Evaluator Rubrics"
 
 # Editing evaluator rubrics
 
-The tone and citation accuracy evaluators use scoring rubrics stored as markdown
-files in `evaluators/`. Legal correctness works differently from the command line: it
+The evaluators use scoring rubrics stored as markdown files in `evaluators/`. Legal
+correctness works differently from the command line: it
 [checks each key fact](#how-legal-correctness-is-scored). Its rubric file is still used
 by the [bound evaluator](../legal-contributor/bound-evaluators.qmd) in the LangSmith UI.
 
@@ -45,6 +45,31 @@ hide a weak one:
 
 To change a legal correctness score, edit the example's facts or reference answer. If
 a good answer scores 0.0, check the wording of the contradicted fact first.
+
+## How tone is scored
+
+`tone.md` has one `##` section per question, such as hedging or jargon. The judge picks
+one option for each question, and the tone score is the **lowest** result. The feedback
+comment lists every question, so it shows what to fix.
+
+To change a tone score, edit `tone.md`. Each section needs the question, then two or
+more options in this format:
+
+```
+## Hedging
+
+Does the response hedge on settled law?
+
+- None (1.0): It states settled law directly.
+- Some (0.5): It hedges on settled law at least once.
+- Serious (0.0): It hedges so much that the tenant can't tell what their rights are.
+```
+
+- You can add, remove or reword sections without changing any Python code.
+- Examples of what counts, and what doesn't, make the judge more accurate.
+- Keep the list short. One wrong flag lowers the whole score, so every extra question
+  adds a chance of a false alarm.
+- Keep the option names. Renaming them can change the scores.
 
 ## Testing rubric changes without re-running the agent
 

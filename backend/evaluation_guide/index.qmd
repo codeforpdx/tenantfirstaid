@@ -33,7 +33,7 @@ deployment.
 5. [Running Experiments from the UI](legal-contributor/bound-evaluators.qmd)
    — start a scoring run without writing code.
 6. [Viewing & Comparing Results](editing-and-results/viewing-results.qmd) —
-   read the scores and the judge's rationale.
+   read the scores and the judge's comments.
 
 ## Frontend / Content Contributor (Local)
 

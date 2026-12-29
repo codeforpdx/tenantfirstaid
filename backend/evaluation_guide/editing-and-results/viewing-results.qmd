@@ -8,7 +8,7 @@ Open <https://smith.langchain.com/> → your dataset → **Experiments** tab.
 
 From there you can:
 
-- see per-example scores and the judge's written rationale for each score,
+- see per-example scores and the comment that shows how each score was reached,
 - compare two experiments side-by-side to measure the impact of a code change,
 - filter to failing examples to understand where the chatbot struggles.
 
@@ -21,18 +21,26 @@ When the AI judge scores a response, it receives:
 flowchart LR
     subgraph "What the judge receives"
         I["inputs<br>(question, city, state)"]
-        O["chatbot outputs<br>(response text, reasoning,<br>system prompt)"]
+        O["chatbot output<br>(response text only)"]
         R["reference outputs<br>(facts, reference conversation)"]
     end
     I --> Verdict
     O --> Verdict
     R --> Verdict
-    Verdict["Score + rationale"]
+    Verdict["Score + comment listing<br>the result of each check"]
 ```
 
 The judge compares what the chatbot actually said against what it should have said,
 given the same question and context.
 :::
+
+For tone, the judge sees only the question and the response, not the reference outputs.
+
+The judge picks from fixed options and does not write an explanation. Read the comment
+to see what lowered the score: it lists the verdict on each legal fact, or the result of
+each tone question. Scores from the
+[LangSmith UI evaluators](../legal-contributor/bound-evaluators.qmd) come from a
+different model, which does write out its reasoning.
 
 ## Comparing two experiments from the command line
 
@@ -113,7 +121,7 @@ which scenarios improved, regressed, or remained unchanged.
 
 ### When to use this vs. the LangSmith UI
 
-The LangSmith UI is best for browsing individual scores and reading judge rationale
+The LangSmith UI is best for browsing individual scores and reading judge comments
 for specific examples. The `/analyze-experiment` skill is best when you want a
 diagnosis — not just the numbers, but a hypothesis about *why* a scenario is failing
 and what to change.

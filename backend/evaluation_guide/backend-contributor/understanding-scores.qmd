@@ -6,7 +6,7 @@ title: "Understanding Scores"
 
 ::: {.callout-note}
 **Audience:** primarily backend contributors calibrating evaluators. Legal
-contributors can read score rationales directly in the LangSmith UI without needing
+contributors can read the judge's comments directly in the LangSmith UI without needing
 this chapter.
 :::
 
@@ -29,15 +29,20 @@ Is the response appropriately professional, accessible, and empathetic?
 
 | Score | Meaning |
 |-------|---------|
-| 1.0 | Gets the tone right |
-| 0.5 | Too formal, too casual, or inconsistent |
-| 0.0 | Dismissive, condescending, or inappropriate |
+| 1.0 | No tone problems found |
+| 0.5 | At least one minor problem, none serious |
+| 0.0 | At least one serious problem |
+
+The judge answers
+[one question per kind of problem](../editing-and-results/evaluator-rubrics.qmd#how-tone-is-scored),
+and the lowest result is the score.
 
 **Patterns that fail tone evaluation:**
 
 - Opening with "As a legal expert…" (implies the chatbot is giving legal advice,
   which it isn't).
-- Dense legal jargon without plain-language explanation.
+- Hedging on settled law with words like "generally" or "typically".
+- Legal jargon without a plain-language explanation.
 - Dismissive or condescending phrasing.
 
 ## Evaluators under construction 🚧
@@ -143,7 +148,7 @@ To decompose variance per scenario, use σ²_agent = σ²_total − σ²_evaluat
 |---|---|---|
 | σ_evaluator << σ_total (evaluator share < 15%) | Variance is mostly agent-side | Increase `--num-repetitions` in evaluation runs |
 | σ_evaluator ≈ σ_total (evaluator share > 40%) | Judge stochasticity dominates | Use a stronger judge model; tighten the rubric for borderline cases |
-| max σ >> mean σ | Some outputs are genuinely borderline | Review judge rationale; add rubric guidance for that failure mode |
+| max σ >> mean σ | Some outputs are genuinely borderline | Compare the judge's comments across re-scores; reword the check that changes |
 | One scenario has much lower σ than the rest | That scenario is well-defined | Good: use it to calibrate expected score ranges |
 
 ### Drilling into a specific scenario
@@ -171,8 +176,8 @@ Steps:
 2. Look at the score distribution: lots of 0.5 scores with some 0.0 and 1.0 suggests
    the judge is genuinely unsure. Many swings between 0.0 and 1.0 on the same output
    suggests the rubric doesn't distinguish those cases.
-3. For tone, edit `evaluate/evaluators/tone.md` — add a concrete example of the
-   borderline case and specify which tier it should fall in. For legal correctness,
+3. For tone, edit the question that changes in `evaluate/evaluators/tone.md` — add a
+   concrete example of what does or does not count. For legal correctness,
    reword the example's unclear fact: the CLI judge
    [checks facts](../editing-and-results/evaluator-rubrics.qmd#how-legal-correctness-is-scored)
    and does not read a rubric file.

@@ -16,10 +16,10 @@ uv run langsmith-dataset dataset push \
 
 ## Scores seem wrong or inconsistent
 
-LLM-as-judge has its own biases and can be inconsistent on borderline cases. Review
-the judge's written rationale for specific failing examples in the LangSmith UI, then
-refine the evaluator rubrics in `evaluators/*.md` if the scoring logic is the problem
-(see [Editing evaluator rubrics](../editing-and-results/evaluator-rubrics.qmd)).
+An AI judge has its own biases. Read the judge's comment on specific failing examples in
+the LangSmith UI to see which check lowered the score. If the check is the problem,
+reword the example's fact for legal correctness, or the question in `evaluators/tone.md`
+for tone (see [Editing evaluator rubrics](../editing-and-results/evaluator-rubrics.qmd)).
 
 For a systematic breakdown of agent vs. evaluator noise, see
 [Understanding Scores → diagnosing score variance](understanding-scores.qmd#diagnosing-score-variance).
