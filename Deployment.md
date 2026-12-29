@@ -571,7 +571,7 @@ Some `ddtrace` features upload what users type. [`backend/tenantfirstaid/tracing
 The limits of this:
 
 - A Datadog fleet-managed `application_monitoring.yaml` ranks above the app's settings. If it turns on one of these features, the app does not load `ddtrace` and logs why. The deploy log warns if such a file exists.
-- If the app does not load `ddtrace`, the server's Datadog injector is expected not to load its own, because the app has `ddtrace` installed. This has not been verified, and an injected copy would not have these protections.
+- If the app does not load `ddtrace`, the server's Datadog injector still does not load its own, because it skips an app that has `ddtrace` installed. This comes from reading the [injector script in 3.7.0](https://github.com/DataDog/dd-trace-py/blob/v3.7.0/lib-injection/sources/sitecustomize.py), the version on the server, not from a test there. Check it again after a Datadog upgrade, because an injected copy would not have these protections.
 - Only the features listed in `tracing.py` have been considered. Check the list, and the traces, when upgrading `ddtrace`.
 - The fleet check and the error removal use `ddtrace` internals, which an upgrade could change. `tests/test_tracing.py` covers both.
 - The server's Datadog agent and injector are set up by hand and are not described in this repository.
