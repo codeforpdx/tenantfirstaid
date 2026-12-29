@@ -564,7 +564,7 @@ The Gunicorn service on each server is instrumented with DataDog for log collect
 
 Tracing comes from the `ddtrace` package, which the backend depends on, so its version is set by [`backend/uv.lock`](backend/uv.lock) and updates with each deploy. It loads when `ENV` is set to anything other than `dev` (see [`backend/tenantfirstaid/__init__.py`](backend/tenantfirstaid/__init__.py)).
 
-> **Privacy note**: leave DataDog LLM Observability off (`DD_LLMOBS_ENABLED`). Turning it on adds chat messages, tool arguments and model replies to the traces.
+> **Privacy note**: DataDog's LLM Observability and Exception Replay upload chat content, and both can be switched on from the DataDog UI. The app therefore turns off them and ddtrace's remote configuration when it loads ddtrace, so ddtrace settings such as sampling rates cannot be changed from the UI.
 
 The DataDog agent and its API key are configured directly on the server by a server admin and are not stored in this repository or the CI pipeline.
 
