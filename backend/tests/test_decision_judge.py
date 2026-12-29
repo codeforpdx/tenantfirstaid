@@ -8,6 +8,7 @@ import requests
 from langsmith.evaluation import run_evaluator
 
 import evaluate.langsmith_evaluators as ev
+from evaluate.result import Err, unwrap
 
 URL: str = (
     "https://aiplatform.googleapis.com/v1beta1/projects/proj/locations/global/decisions"
@@ -124,6 +125,46 @@ def test_blocked_input_raises_with_reason() -> None:
     with patch.object(ev, "_decision_session", return_value=(session, "proj")):
         with pytest.raises(ValueError, match="safety"):
             _call(ev.tone_evaluator())
+
+
+SCORE_QUESTION: ev.ScoreQuestion = {
+    "type": "score",
+    "instructions": "How good?",
+    "criteria": ["Bad.", "Good."],
+}
+CHOICE_QUESTION: ev.ChoiceQuestion = {
+    "type": "choice",
+    "instructions": "Which?",
+    "criteria": {"a": "A.", "b": "B."},
+}
+NOUL_QUESTION: ev.NoulQuestion = {"type": "noul", "instructions": "Is it?"}
+
+
+@pytest.mark.parametrize("question", [SCORE_QUESTION, CHOICE_QUESTION, NOUL_QUESTION])
+@pytest.mark.parametrize("value", [{}, {"confidence": 0.9}, None, "null"])
+def test_a_question_without_a_value_is_an_error_that_names_it(
+    question: ev.DecisionQuestion, value: Any
+) -> None:
+    kind = question["type"]
+    answer = {kind: None} if value == "null" else value
+    session = MagicMock()
+    session.post.return_value = _response(
+        {"answers": {"good": {"noul": 0.0}, "bad": answer}}
+    )
+    with patch.object(ev, "_decision_session", return_value=(session, "proj")):
+        result = ev._ask("INPUT", {"good": NOUL_QUESTION, "bad": question})
+    assert isinstance(result, Err)
+    assert f"did not answer bad (expected a {kind}" in str(result.error)
+
+
+def test_a_value_of_zero_is_an_answer() -> None:
+    session = MagicMock()
+    session.post.return_value = _response(
+        {"answers": {"a": {"noul": 0.0}, "b": {"score": 0}}}
+    )
+    with patch.object(ev, "_decision_session", return_value=(session, "proj")):
+        answers = unwrap(ev._ask("INPUT", {"a": NOUL_QUESTION, "b": SCORE_QUESTION}))
+    assert answers["a"]["noul"] == 0.0
 
 
 def test_session_uses_project_credentials_and_retries_posts() -> None:

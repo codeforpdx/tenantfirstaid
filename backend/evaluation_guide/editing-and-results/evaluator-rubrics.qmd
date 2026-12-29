@@ -36,21 +36,29 @@ hide a weak one:
 |---|---|---|---|
 | **Facts** | every fact is stated | a fact is left out | a fact is contradicted |
 | **Fidelity** to the reference answer | 75% or more | below 75% | never |
+| **Conflict** with the reference answer | no | never | yes |
 
+- A conflict is a statement about the law that can't be right if the reference answer is,
+  such as a different number, deadline or amount. Leaving something out is not a conflict.
+  An error in the reference answer can therefore give a correct reply 0.0.
+- An empty reply, or one that is nonsense (random characters, meaningless words, or text
+  unrelated to the question), scores 0.0 and nothing else is checked.
 - Only facts that state a law are checked: those citing `ORS`, `PCC`, `EC` or `OAR`, or
   starting with "Oregon", "Portland" or "Eugene". Facts about the tenant are skipped.
-- `PCC` and "Portland" facts count only when the example's city is Portland, and `EC`
-  and "Eugene" facts only when it is Eugene. With no city, only state law counts.
+- A fact that cites `PCC` or starts with "Portland" counts only when the example's city is
+  Portland, and one that cites `EC` or starts with "Eugene" only when it is Eugene. With
+  no city, only state law counts.
 - The feedback comment lists the verdict for each fact, so it shows what to fix.
 
 To change a legal correctness score, edit the example's facts or reference answer. If
-a good answer scores 0.0, check the wording of the contradicted fact first.
+a good answer scores 0.0, first check the contradicted fact, or the reference answer if the
+comment reports a conflict with it.
 
 ## How tone is scored
 
 `tone.md` has one `##` section per question, such as hedging or jargon. The judge picks
 one option for each question, and the tone score is the **lowest** result. The feedback
-comment lists every question, so it shows what to fix.
+comment lists every question, so it shows what to fix. An empty reply scores 0.0.
 
 To change a tone score, edit `tone.md`. Each section needs the question, then two or
 more options in this format:

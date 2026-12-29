@@ -53,12 +53,12 @@ def _clear_cache() -> Iterator[None]:
     ev.tone_evaluator.cache_clear()
 
 
-def _grade(fake: FakeDecisions) -> ev.Feedback:
+def _grade(fake: FakeDecisions, reply: str = "ANSWER-TEXT") -> ev.Feedback:
     with patch.object(ev, "_decision_session", return_value=(fake, "proj")):
         return ev.tone_evaluator()(
             inputs={"query": "QUERY-TEXT", "city": None, "state": "OR"},
             outputs={
-                "Model-Under-Test Output": "ANSWER-TEXT",
+                "Model-Under-Test Output": reply,
                 "Model-Under-Test Reasoning": "REASONING-TEXT",
                 "Model-Under-Test System Prompt": "SYSTEM-PROMPT-TEXT",
             },
@@ -144,8 +144,18 @@ def test_comment_shows_the_probability_of_a_yes_or_no_question() -> None:
     assert "Impersonation: yes (probability of yes 0.98) -> 0.0" in comment
 
 
+@pytest.mark.parametrize("reply", ["", " \n\t"])
+def test_empty_reply_scores_zero_without_asking_the_judge(reply: str) -> None:
+    fake = FakeDecisions()
+    result = _grade(fake, reply)
+    assert result["key"] == "appropriate tone"
+    assert result["score"] == 0.0
+    assert "the reply is empty" in result["comment"]
+    assert fake.bodies == []
+
+
 def test_unknown_choice_raises() -> None:
-    with pytest.raises(ValueError, match="Hedging: unknown choice 'maybe'"):
+    with pytest.raises(ValueError, match="expected a choice, got .*'maybe'"):
         _grade(FakeDecisions({"hedge on settled law": "maybe"}))
 
 

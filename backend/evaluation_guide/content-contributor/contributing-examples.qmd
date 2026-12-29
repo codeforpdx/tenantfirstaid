@@ -94,10 +94,11 @@ The `facts` list is what the legal correctness evaluator checks. Each fact shoul
   fact,
 - something a complete answer must say. Leaving out any legal fact lowers the score.
 
-Start a city rule with `Portland`, `PCC`, `Eugene` or `EC`: only the first word decides
-which city a fact belongs to. A fact is checked only if it cites `ORS`, `PCC`, `EC` or
-`OAR` with a number, or starts with `Oregon`, `Portland` or `Eugene`. The score's feedback
-comment lists every skipped fact.
+A fact belongs to a city if it cites `PCC` or `EC` anywhere, or starts with `Portland`
+or `Eugene`. Such a fact is checked only for tenants in that city, so put state law and
+city rules in separate facts. A fact is checked only if it cites `ORS`, `PCC`, `EC` or
+`OAR` with a number, or starts with `Oregon`, `Portland` or `Eugene`. The score's
+feedback comment lists every skipped fact.
 
 **Good:** `"ORS 90.322 requires 24 hours written notice before entry for non-emergency inspections"`
 **Weak:** `"Landlord needs notice"`
