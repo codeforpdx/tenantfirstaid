@@ -107,6 +107,11 @@ jobs:
     permissions:
       contents: 'read'
 
+    env:
+      # Asset generation does not need the dev dependencies, and on Python 3.15
+      # some of them compile from source, which this image cannot do.
+      UV_NO_DEV: "1"
+
     defaults:
       run:
         working-directory: frontend
