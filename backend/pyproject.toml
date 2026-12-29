@@ -4,7 +4,7 @@
 # derives the import name from the dist name works — notably `great-docs lint`, which
 # (unlike `great-docs build`) ignores the `module:` override in great-docs.yml.
 name = "tenantfirstaid"
-version = "0.5.0"
+version = "0.6.0"
 requires-python = ">=3.12,<3.16"
 dependencies = [
   "flask>=3.1.3",
