@@ -4,6 +4,7 @@ Registers :class:`~tenantfirstaid.chat.ChatView` at ``/api/query`` and the feedb
 route at ``/api/feedback``. Run locally with ``mise run serve``.
 """
 
+import logging
 import os
 from typing import Tuple
 
@@ -27,6 +28,10 @@ load_env_file()
 # Configure logging after the load so ENV from .env is honored.
 configure_logging()
 
+app_env = AppEnv.from_env(load_env_file())
+# Logged so that a server which has lost ENV, and so counts as dev, is noticed.
+logging.getLogger(__name__).info("ENV=%s", app_env)
+
 app = Flask(__name__)
 
 limiter = Limiter(
@@ -42,7 +47,7 @@ ALLOWED_ORIGINS = [
 ]
 """CORS allowed origins for production. Expanded with localhost during development."""
 
-if AppEnv.from_env(load_env_file()) is AppEnv.DEV:
+if app_env is AppEnv.DEV:
     ALLOWED_ORIGINS.extend(
         [
             "http://localhost:3000",

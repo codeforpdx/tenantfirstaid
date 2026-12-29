@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,13 @@ def test_loading_the_environment_rejects_other_values(monkeypatch, tmp_path):
 
 def test_module_imports_nothing_from_the_project():
     # logger.py imports it, so a project import here could create a cycle.
-    source = Path(app_env.__file__).read_text()
-    assert "tenantfirstaid" not in source
-    assert "from ." not in source
+    offenders = []
+    for node in ast.walk(ast.parse(Path(app_env.__file__).read_text())):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+            offenders += [n for n in names if n.startswith("tenantfirstaid")]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level > 0 or module.startswith("tenantfirstaid"):
+                offenders.append(module)
+    assert not offenders
