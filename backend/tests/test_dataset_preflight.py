@@ -184,6 +184,7 @@ def evaluate_mock(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     monkeypatch.setattr(runner, "legal_correctness_evaluator", MagicMock())
     monkeypatch.setattr(runner, "tone_evaluator", MagicMock())
     monkeypatch.setattr(runner, "has_uncommitted_changes", lambda: False)
+    monkeypatch.setattr(runner, "check_law_index", lambda *, allow_mismatch: "yes")
     return evaluate
 
 
@@ -214,6 +215,7 @@ def test_run_records_that_the_datasets_match(
     runner.run_evaluation()
     metadata = evaluate_mock.call_args.kwargs["metadata"]
     assert metadata["Dataset matches repo"] == "yes"
+    assert metadata["Law index matches repo"] == "yes"
 
 
 def test_run_with_the_override_records_which_scenarios_differ(

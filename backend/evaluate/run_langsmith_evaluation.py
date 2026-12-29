@@ -28,6 +28,7 @@ from evaluate.langsmith_evaluators import (
     tone_evaluator,
     # tool_usage_evaluator,
 )
+from evaluate.law_index_preflight import LawIndexMismatchError, check_law_index
 from evaluate.results_display import ScenarioResult, print_consistency_stats
 from tenantfirstaid.config import SINGLETON
 from tenantfirstaid.langchain_chat_manager import LangChainChatManager
@@ -136,6 +137,7 @@ def run_evaluation(
     num_repetitions: int = 1,
     max_concurrency: Optional[int] = 1,
     allow_dataset_mismatch: bool = False,
+    allow_law_index_mismatch: bool = False,
 ):
     """Run automated evaluation on LangSmith dataset.
 
@@ -144,9 +146,13 @@ def run_evaluation(
         experiment_prefix: Name for this evaluation run
         num_repetitions: Number of repetitions per example
         allow_dataset_mismatch: Run even if the dataset differs from the repo copy
+        allow_law_index_mismatch: Run even if the law index differs from the repo's
+            law files or cannot be read
 
     Raises:
         DatasetMismatchError: The dataset differs from the repo copy
+        LawIndexMismatchError: The law index differs from the repo's law files or
+            cannot be read
 
     Returns:
         Evaluation results object
@@ -168,6 +174,8 @@ def run_evaluation(
                 raise DatasetMismatchError(message)
             print(f"warning: {message}", file=sys.stderr)
             dataset_matches_repo = f"no ({mismatch.summary()})"
+
+    law_index_matches_repo = check_law_index(allow_mismatch=allow_law_index_mismatch)
 
     if has_uncommitted_changes():
         print(
@@ -205,6 +213,7 @@ def run_evaluation(
         num_repetitions=num_repetitions,
         metadata={
             "Dataset matches repo": dataset_matches_repo,
+            "Law index matches repo": law_index_matches_repo,
             "LLM model name": SINGLETON.MODEL.model_name,
             "LLM model temperature": SINGLETON.MODEL.temperature,
             "LLM model top_p": SINGLETON.MODEL.top_p,
@@ -286,6 +295,11 @@ def main() -> None:
         action="store_true",
         help="Run even if the LangSmith dataset differs from the copy in the repo",
     )
+    parser.add_argument(
+        "--allow-law-index-mismatch",
+        action="store_true",
+        help="Run even if the law index differs from the law files in the repo",
+    )
 
     args = parser.parse_args()
 
@@ -296,8 +310,9 @@ def main() -> None:
             num_repetitions=args.num_repetitions,
             max_concurrency=args.max_concurrency,
             allow_dataset_mismatch=args.allow_dataset_mismatch,
+            allow_law_index_mismatch=args.allow_law_index_mismatch,
         )
-    except DatasetMismatchError as exc:
+    except (DatasetMismatchError, LawIndexMismatchError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
 

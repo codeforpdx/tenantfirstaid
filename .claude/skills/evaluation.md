@@ -43,6 +43,8 @@ uv run run-langsmith-evaluation \
 
 Before generating any answers, the run compares the LangSmith dataset with the local JSONL file and stops if they differ. Ask the user which copy is right before uploading anything, because the dataset is shared. `--allow-dataset-mismatch` runs anyway and records the difference in the experiment's metadata.
 
+The run also compares the law index named by `VERTEX_AI_DATASTORE_LAWS` with the files in `backend/scripts/documents/or/`, and stops if they differ. The usual cause is an old index name in `backend/.env`; the newest table in [issue #276](https://github.com/codeforpdx/tenantfirstaid/issues/276) lists the one in production. `--allow-law-index-mismatch` runs anyway and records the difference.
+
 Results appear in the LangSmith dashboard under your dataset's Experiments tab.
 
 **CI/CD caveat:** PRs from forked repos don't have access to `LANGSMITH_API_KEY`, so evaluations cannot run in CI. Run locally before submitting a PR for any change affecting response quality.

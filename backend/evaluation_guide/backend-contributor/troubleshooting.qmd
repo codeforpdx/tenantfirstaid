@@ -39,6 +39,23 @@ scenarios and the commands to fix them. Before running one, decide which copy is
 
 See [Dataset Management](dataset-management.qmd) for each command.
 
+## "The law index ... differs from the law files in this repo"
+
+The evaluation stopped because the chatbot would look up different law from the version
+in your checkout.
+
+- **You didn't change any law files:** your `backend/.env` probably names an old index.
+  Set `VERTEX_AI_DATASTORE_LAWS` to the one marked "prod" in the newest table in
+  [issue #276](https://github.com/codeforpdx/tenantfirstaid/issues/276). If you
+  already use that one, merge `main` and try again.
+- **You changed law files:** build a new index from them, and set
+  `VERTEX_AI_DATASTORE_LAWS` to it. See the corpus ingestion chapter of the developer
+  guide.
+
+If the message says the index "could not be compared", the reason is on the next line.
+Usually the index name is wrong, or your Google account can't read the index or the
+storage bucket that holds its files.
+
 ## Evaluation is too slow
 
 Pass `--max-concurrency 3` (or higher) to run multiple examples in parallel, or
