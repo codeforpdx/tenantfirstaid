@@ -288,6 +288,7 @@ reference:
     - title: "Config · Logging"
       desc: Centralized logging setup.
       contents:
+        - app_env.AppEnv
         - logger.configure_logging
 
 # Site URL

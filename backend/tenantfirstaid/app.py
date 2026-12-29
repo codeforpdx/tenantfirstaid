@@ -4,6 +4,7 @@ Registers :class:`~tenantfirstaid.chat.ChatView` at ``/api/query`` and the feedb
 route at ``/api/feedback``. Run locally with ``mise run serve``.
 """
 
+import logging
 import os
 from typing import Tuple
 
@@ -13,6 +14,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_mailman import Mail
 
+from .app_env import AppEnv
 from .chat import ChatView
 from .feedback import send_feedback
 from .google_auth import load_env_file
@@ -25,6 +27,10 @@ load_env_file()
 
 # Configure logging after the load so ENV from .env is honored.
 configure_logging()
+
+app_env = AppEnv.from_env(load_env_file())
+# Logged so that a server which has lost ENV, and so counts as dev, is noticed.
+logging.getLogger(__name__).info("ENV=%s", app_env)
 
 app = Flask(__name__)
 
@@ -41,7 +47,7 @@ ALLOWED_ORIGINS = [
 ]
 """CORS allowed origins for production. Expanded with localhost during development."""
 
-if os.getenv("ENV", "dev") == "dev":
+if app_env is AppEnv.DEV:
     ALLOWED_ORIGINS.extend(
         [
             "http://localhost:3000",

@@ -29,6 +29,7 @@ from google.api_core.client_options import ClientOptions
 from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
 
+from .app_env import AppEnv
 from .logger import temporary_formatted_handler
 
 logger = logging.getLogger(__name__)
@@ -215,7 +216,7 @@ def load_env_file() -> Mapping[str, str]:
     applied over it. Every ``from_env`` reads from it rather than calling
     :func:`os.getenv`, so a group of related settings is read from one consistent
     view. A few call sites still read :data:`os.environ` directly (``app.py``'s
-    mail config and ``ENV`` check, ``feedback.py``, ``logger.py``'s log level) --
+    mail config, ``feedback.py``, ``logger.py``'s log level) --
     this is where *those* readers would read from too, not a guarantee that none
     remain. Tests that need a fresh load call ``load_env_file.cache_clear()``;
     the suite does so between every test.
@@ -230,9 +231,14 @@ def load_env_file() -> Mapping[str, str]:
         caller mutating it would change what every other reader sees while
         leaving :data:`os.environ` untouched, so the two would disagree.
     """
-    if _ENV_PATH.exists():
+    env_file_exists = _ENV_PATH.exists()
+    if env_file_exists:
         load_dotenv(dotenv_path=_ENV_PATH, override=True)
-    else:
+    # Parsed even when nothing is logged, so that a bad ENV stops startup.
+    app_env = AppEnv.from_env()
+    # Deployed servers take their settings from systemd, so a missing file is
+    # only worth reporting in development.
+    if not env_file_exists and app_env is AppEnv.DEV:
         with temporary_formatted_handler(logger):
             logger.warning(
                 "No .env file found at %s, proceeding with existing environment variables.",

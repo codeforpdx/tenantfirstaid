@@ -6,10 +6,11 @@ a single stderr handler with the colorized format used across the codebase.
 """
 
 import logging
-import os
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
+
+from .app_env import AppEnv
 
 _FORMAT: str = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 """Logging format string for all handlers."""
@@ -77,13 +78,14 @@ def configure_logging() -> None:
 
     Idempotent: if the root logger already has a handler, this is a no-op so
     we don't double-log under pytest, gunicorn, or repeated imports. Sets log level
-    to DEBUG if ENV=dev, otherwise INFO.
+    to DEBUG in development (see :class:`~tenantfirstaid.app_env.AppEnv`),
+    otherwise INFO.
     """
     root = logging.getLogger()
     if root.handlers:
         return
     root.addHandler(_make_stderr_handler())
-    root.setLevel(logging.DEBUG if os.getenv("ENV") == "dev" else logging.INFO)
+    root.setLevel(logging.DEBUG if AppEnv.from_env() is AppEnv.DEV else logging.INFO)
 
 
 @contextmanager
