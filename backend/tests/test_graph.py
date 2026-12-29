@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from langchain.agents import create_agent
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from tenantfirstaid.graph import (
@@ -33,26 +34,34 @@ def test_create_graph_with_system_prompt(mock_llm, oregon_state, portland_city):
     """Web-app path: passing a system prompt produces a compiled graph."""
     mock_llm.return_value = MagicMock()
     prompt = prepare_system_prompt(portland_city, oregon_state)
-    graph = create_graph(system_prompt=prompt)
-    assert graph is not None
+    with patch("tenantfirstaid.graph.create_agent", wraps=create_agent) as build:
+        graph = create_graph(system_prompt=prompt)
+    assert build.call_args.kwargs["system_prompt"] is prompt
+    assert "middleware" not in build.call_args.kwargs
+    assert {"model", "tools"} <= set(graph.nodes)
 
 
 @patch("tenantfirstaid.graph._get_llm")
 def test_create_graph_without_system_prompt(mock_llm):
     """LangGraph deployment path: no system prompt uses middleware instead."""
     mock_llm.return_value = MagicMock()
-    graph = create_graph()
-    assert graph is not None
+    with patch("tenantfirstaid.graph.create_agent", wraps=create_agent) as build:
+        graph = create_graph()
+    assert "system_prompt" not in build.call_args.kwargs
+    (middleware,) = build.call_args.kwargs["middleware"]
+    assert isinstance(middleware, _SystemPromptFromContext)
+    assert {"model", "tools"} <= set(graph.nodes)
 
 
 @patch("tenantfirstaid.graph._get_llm")
 def test_graph_factory(mock_llm):
-    """The module-level graph() factory returns a compiled graph."""
+    """The module-level graph() factory adapts the query, then runs the agent."""
     mock_llm.return_value = MagicMock()
     from tenantfirstaid.graph import graph
 
     result = graph()
-    assert result is not None
+    assert {"adapt", "agent"} <= set(result.nodes)
+    assert result.checkpointer is not None
 
 
 def test_adapt_query_converts_query_to_human_message():

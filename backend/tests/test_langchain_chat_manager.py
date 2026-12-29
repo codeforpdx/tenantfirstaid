@@ -305,7 +305,8 @@ def test_agent_creation_with_thread_id(mock_get_llm, oregon_state, portland_city
     cm = LangChainChatManager()
     create = getattr(cm, "_LangChainChatManager__create_agent_for_session")
     agent = create(portland_city, oregon_state, "test-thread")
-    assert agent is not None
+    assert {"model", "tools"} <= set(agent.nodes)
+    assert cm.system_prompt == prepare_system_prompt(portland_city, oregon_state)
 
 
 @patch("tenantfirstaid.graph._get_llm")
@@ -314,4 +315,5 @@ def test_agent_creation_without_thread_id(mock_get_llm, oregon_state, portland_c
     cm = LangChainChatManager()
     create = getattr(cm, "_LangChainChatManager__create_agent_for_session")
     agent = create(portland_city, oregon_state, None)
-    assert agent is not None
+    assert {"model", "tools"} <= set(agent.nodes)
+    assert cm.system_prompt == prepare_system_prompt(portland_city, oregon_state)

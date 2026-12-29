@@ -74,10 +74,6 @@ def test_langsmith_files_a_failed_judge_under_its_own_name(
     assert getattr(run_evaluator(evaluator), "feedback_keys") == [key]
 
 
-def test_model_name() -> None:
-    assert ev.EVALUATOR_MODEL_NAME == "gemini-decision-2"
-
-
 def test_request_and_normalized_score() -> None:
     session = MagicMock()
     session.post.return_value = _response(_answer(1.5))

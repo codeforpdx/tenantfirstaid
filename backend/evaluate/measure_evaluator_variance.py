@@ -26,7 +26,7 @@ import asyncio
 import statistics
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypedDict, cast
 
 from langsmith import Client
 from langsmith.schemas import Example, TracerSessionResult
@@ -35,6 +35,7 @@ from langsmith.types import Run
 from evaluate import tracing
 from evaluate.eval_history import write_variance_entry
 from evaluate.langsmith_evaluators import (
+    Feedback,
     legal_correctness_evaluator,
     tone_evaluator,
 )
@@ -44,10 +45,21 @@ from evaluate.results_display import ScenarioResult, print_consistency_stats
 # How many progress lines to emit during the thread-pool run.
 _PROGRESS_INTERVALS = 20
 
+EvaluatorFactory = Callable[[], Callable[..., Feedback]]
+
+# The type checker reports an evaluator that is missing from the table below.
+_EvaluatorTable = TypedDict(
+    "_EvaluatorTable",
+    {
+        "legal correctness": EvaluatorFactory,
+        "appropriate tone": EvaluatorFactory,
+    },
+)
+
 # All available evaluators, keyed by their feedback_key. The values are factory
 # functions (not evaluators); call one to construct its evaluator on demand. This
 # keeps importing this module free of the judge's network side effect.
-_ALL_EVALUATORS = {
+_ALL_EVALUATORS: _EvaluatorTable = {
     "legal correctness": legal_correctness_evaluator,
     "appropriate tone": tone_evaluator,
 }
@@ -197,7 +209,9 @@ def measure_evaluator_variance(
     # Construct the evaluators only now that we know there is work to do — each
     # factory builds an LLM judge with a live network client, so we avoid that
     # cost (and its failure modes) on the no-runs and no-matching-scenario paths.
-    evaluators = {name: _ALL_EVALUATORS[name]() for name in selected_names}
+    # The names were checked against the table above, so a plain lookup is safe.
+    factories = cast(Dict[str, EvaluatorFactory], _ALL_EVALUATORS)
+    evaluators = {name: factories[name]() for name in selected_names}
 
     total_runs = sum(
         min(len(r), runs_per_scenario) if runs_per_scenario else len(r)

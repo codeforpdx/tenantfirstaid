@@ -8,7 +8,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from evaluate.measure_evaluator_variance import (
-    _ALL_EVALUATORS,
     _evaluate_once,
     _fetch_runs_and_examples,
     _per_run_sigmas_from_scenario,
@@ -156,17 +155,6 @@ def test_per_run_sigmas_partial_last_chunk_excluded():
     sigmas = _per_run_sigmas_from_scenario(scenario, "legal correctness", k=3)
     # First chunk [1.0, 0.0, 1.0], second chunk [0.5, 0.5] (size 2, >= 2 so included)
     assert len(sigmas) == 2
-
-
-# ── _ALL_EVALUATORS contents ───────────────────────────────────────────────────
-
-
-def test_all_evaluators_has_legal_correctness():
-    assert "legal correctness" in _ALL_EVALUATORS
-
-
-def test_all_evaluators_has_tone():
-    assert "appropriate tone" in _ALL_EVALUATORS
 
 
 # ── measure_evaluator_variance (unit, no network) ─────────────────────────────
