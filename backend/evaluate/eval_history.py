@@ -10,6 +10,7 @@ Public API
 ----------
 write_run_entry(...)         — called by run_langsmith_evaluation
 write_variance_entry(...)    — called by measure_evaluator_variance
+has_uncommitted_changes() -> bool — True if find_baseline would skip a run made now
 find_baseline() -> Path|None — finds the best prior clean-commit log entry
 find_entry(experiment) -> Path|None — locates a log file by experiment name
 parse_frontmatter(path) -> dict — extracts key: value pairs from YAML frontmatter
@@ -190,6 +191,11 @@ def _write_entry(
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
+
+def has_uncommitted_changes() -> bool:
+    """Return whether find_baseline would skip a run made from this checkout."""
+    return bool(_git_state()["dirty"])
 
 
 def write_run_entry(

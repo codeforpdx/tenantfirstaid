@@ -5,13 +5,20 @@ automated quality evaluation.
 """
 
 import argparse
+import sys
 from typing import Any, Dict, List, Optional
 
 from langchain_core.messages import HumanMessage
 from langsmith import Client, evaluate
 
 from evaluate import tracing
-from evaluate.eval_history import write_run_entry
+from evaluate.dataset_preflight import (
+    DatasetMismatchError,
+    describe_mismatch,
+    find_mismatch,
+)
+from evaluate.eval_history import has_uncommitted_changes, write_run_entry
+from evaluate.langsmith_dataset import DEFAULT_DATASET_NAME
 from evaluate.langsmith_evaluators import (
     # citation_accuracy_evaluator,
     # citation_format_evaluator,
@@ -128,6 +135,7 @@ def run_evaluation(
     experiment_prefix="tfa-",
     num_repetitions: int = 1,
     max_concurrency: Optional[int] = 1,
+    allow_dataset_mismatch: bool = False,
 ):
     """Run automated evaluation on LangSmith dataset.
 
@@ -135,6 +143,10 @@ def run_evaluation(
         dataset_name: Name of LangSmith dataset to evaluate
         experiment_prefix: Name for this evaluation run
         num_repetitions: Number of repetitions per example
+        allow_dataset_mismatch: Run even if the dataset differs from the repo copy
+
+    Raises:
+        DatasetMismatchError: The dataset differs from the repo copy
 
     Returns:
         Evaluation results object
@@ -143,6 +155,26 @@ def run_evaluation(
 
     # Get dataset.
     dataset = ls_client.read_dataset(dataset_name=dataset_name)
+
+    # Only the default dataset has a copy in the repo to compare with.
+    dataset_matches_repo = "not checked"
+    if dataset_name == DEFAULT_DATASET_NAME:
+        mismatch = find_mismatch(ls_client, dataset_name)
+        if mismatch is None:
+            dataset_matches_repo = "yes"
+        else:
+            message = describe_mismatch(mismatch, dataset_name)
+            if not allow_dataset_mismatch:
+                raise DatasetMismatchError(message)
+            print(f"warning: {message}", file=sys.stderr)
+            dataset_matches_repo = f"no ({mismatch.summary()})"
+
+    if has_uncommitted_changes():
+        print(
+            "warning: there are uncommitted changes, so 'history baseline' will "
+            "ignore this run.",
+            file=sys.stderr,
+        )
 
     print(f"Running evaluation on dataset: {dataset_name}")
     print(f"Total examples: {dataset.example_count}")
@@ -172,6 +204,7 @@ def run_evaluation(
         # max_concurrency=5,  # Run 5 evaluations in parallel.
         num_repetitions=num_repetitions,
         metadata={
+            "Dataset matches repo": dataset_matches_repo,
             "LLM model name": SINGLETON.MODEL.model_name,
             "LLM model temperature": SINGLETON.MODEL.temperature,
             "LLM model top_p": SINGLETON.MODEL.top_p,
@@ -248,15 +281,25 @@ def main() -> None:
         default=1,
         help="Maximum number of concurrent runs",
     )
+    parser.add_argument(
+        "--allow-dataset-mismatch",
+        action="store_true",
+        help="Run even if the LangSmith dataset differs from the copy in the repo",
+    )
 
     args = parser.parse_args()
 
-    run_evaluation(
-        dataset_name=args.dataset,
-        experiment_prefix=args.experiment,
-        num_repetitions=args.num_repetitions,
-        max_concurrency=args.max_concurrency,
-    )
+    try:
+        run_evaluation(
+            dataset_name=args.dataset,
+            experiment_prefix=args.experiment,
+            num_repetitions=args.num_repetitions,
+            max_concurrency=args.max_concurrency,
+            allow_dataset_mismatch=args.allow_dataset_mismatch,
+        )
+    except DatasetMismatchError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
