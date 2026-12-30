@@ -564,6 +564,8 @@ The Gunicorn service on each server is instrumented with DataDog for log collect
 
 Tracing comes from the `ddtrace` package, which the backend depends on, so its version is set by [`backend/uv.lock`](backend/uv.lock) and updates with each deploy. It loads when `ENV` is set to anything other than `dev` (see [`backend/tenantfirstaid/__init__.py`](backend/tenantfirstaid/__init__.py)).
 
+The browser reports the same value: the deploy workflows pass `vars.ENV` to the frontend build as `VITE_ENV`, which fills in the `env` setting in [`frontend/index.html`](frontend/index.html). A build without it reports `dev`.
+
 #### Log format
 
 On a server with `DD_ENV` set, [`backend/gunicorn.conf.py`](backend/gunicorn.conf.py) writes each Gunicorn and application log line as one JSON object. Datadog reads the `env` tag and the trace and span IDs from its `dd` field, and a traceback stays in the same entry as its message. `journalctl` shows the same JSON.

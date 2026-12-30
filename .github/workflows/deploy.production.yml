@@ -52,6 +52,9 @@ jobs:
 
       - name: Build UI
         working-directory: ${{ vars.FRONTEND_DIR }}
+        env:
+          # The browser's Datadog env tag, filled into index.html.
+          VITE_ENV: ${{ vars.ENV }}
         run: |
           npm ci
           npm run build
