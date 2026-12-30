@@ -330,7 +330,7 @@ description = "Grant or revoke one of the custom roles for a person. Onboarding,
 tools = { gcloud = "586.0.0" }
 usage = '''
 arg "<principal>" help="An EXISTING Google account, e.g. someone@gmail.com. This binds a role to an identity; it never creates one. A bare address is treated as a user."
-flag "--role <role>" help="read-only (default), power-user, or admin." default="read-only"
+flag "--role <role>" help="read-only (default), power-user, or corpus-janitor." default="read-only"
 flag "--revoke" help="Remove the binding instead of adding it. Offboarding."
 flag "--expires <days>" help="Lifetime of every role granted, in days (default 365), or never. Running the grant again renews it." default="365"
 flag "--dry-run" help="Print the change without making it."
@@ -354,7 +354,7 @@ set -eu
 # permanently logged with who did it. A tfvars file would be a worse record.
 project="tenantfirstaid"
 # Must match state_bucket in the apply-admin task above and the bucket in
-# admin/versions.tf. tfaPowerUser and tfaAdmin mix storage.* with
+# admin/versions.tf. tfaPowerUser and tfaCorpusJanitor mix storage.* with
 # discoveryengine.* permissions, so every binding of either below carries a condition
 # that *excludes* this one named bucket rather than *allowing* a class of them -- see
 # admin/bindings.tf's locals block, which this mirrors, for why the exclude form is safe
@@ -392,15 +392,15 @@ export CLOUDSDK_AUTH_ACCESS_TOKEN
 case "${usage_role}" in
   read-only)         role_ids="tfaReadOnly" ;;
   power-user)        role_ids="tfaReadOnly tfaPowerUser" ;;
-  admin)             role_ids="tfaReadOnly tfaAdmin" ;;
+  corpus-janitor)    role_ids="tfaReadOnly tfaCorpusJanitor" ;;
   *)
-    echo "unknown --role '${usage_role}'. Use read-only, power-user or admin." >&2
+    echo "unknown --role '${usage_role}'. Use read-only, power-user or corpus-janitor." >&2
     exit 1 ;;
 esac
 named_role_id="${role_ids##* }"
 
 # A revoke peels off only the layer named, leaving the base intact. Removing
-# tfaAdmin should return someone to ordinary read-only access, not lock them out
+# tfaCorpusJanitor should return someone to ordinary read-only access, not lock them out
 # -- that is what makes handing a break-glass role back cheap. It also means a bare
 # `--role read-only --revoke` is not full offboarding by itself for someone who also
 # holds a higher layer: it leaves that layer bound, and offboarding them needs one revoke
@@ -485,22 +485,22 @@ if [ -n "${usage_dry_run:-}" ]; then
   exit 0
 fi
 
-# admin is the one role that can destroy a corpus a deployed environment is
+# corpus-janitor is the one role that can destroy a corpus a deployed environment is
 # serving, and nothing in IAM stops its holder doing so. Granting it should take a
 # deliberate keystroke.
-if [ "$named_role_id" = "tfaAdmin" ] && [ -z "${usage_revoke:-}" ]; then
+if [ "$named_role_id" = "tfaCorpusJanitor" ] && [ -z "${usage_revoke:-}" ]; then
   echo ""
-  echo "tfaAdmin can permanently delete the corpus production is serving."
+  echo "tfaCorpusJanitor can permanently delete the corpus production is serving."
   echo "Grant it for a task and revoke it afterwards. Type 'grant' to continue:"
   # Not plain `read -r confirm`: mise does not connect a task's stdin to the terminal
   # unless the task is `raw = true`, which this one is not (raw disables the concurrent,
   # prefixed output every other task in this file relies on). Without a real stdin, read
   # hits EOF, fails, and -- under `set -e` -- exits before the "aborted." line ever
-  # prints, so granting tfaAdmin looks like it fails for no reason. Reading directly
+  # prints, so granting tfaCorpusJanitor looks like it fails for no reason. Reading directly
   # from the controlling terminal sidesteps that regardless of how mise wired stdin, and
   # failing closed here is the safe direction: no confirmation is not a confirmation.
   if [ ! -r /dev/tty ]; then
-    echo "no interactive terminal to confirm from -- refusing to grant tfaAdmin unattended." >&2
+    echo "no interactive terminal to confirm from -- refusing to grant tfaCorpusJanitor unattended." >&2
     exit 1
   fi
   read -r confirm < /dev/tty
@@ -530,7 +530,7 @@ for role_id in $target_role_ids; do
   # the whole stack and nothing is left behind when it lapses. Adding a binding never
   # shortens access: a base role already held for longer keeps its later date.
   #
-  # tfaPowerUser and tfaAdmin additionally always carry the exclude-state-
+  # tfaPowerUser and tfaCorpusJanitor additionally always carry the exclude-state-
   # bucket condition, expiry or not -- these are the two roles that mix storage.* with
   # discoveryengine.* permissions and can otherwise read or destroy OpenTofu state. See
   # the note above $exclude_state_bucket for why an exclude, rather than an allow, is the
@@ -538,7 +538,7 @@ for role_id in $target_role_ids; do
   role_condition_arg="$condition_arg"
   if [ -z "${usage_revoke:-}" ]; then
     case "$role_id" in
-      tfaPowerUser|tfaAdmin) storage_condition="$exclude_state_bucket" ;;
+      tfaPowerUser|tfaCorpusJanitor) storage_condition="$exclude_state_bucket" ;;
       *)                                  storage_condition="" ;;
     esac
     if [ -n "$expiry" ]; then

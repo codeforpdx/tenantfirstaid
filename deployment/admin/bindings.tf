@@ -86,11 +86,11 @@ resource "google_project_iam_member" "power_user" {
 # serving, so widening it should take a deliberate act per person rather than a
 # membership change someone else can make. Not because the list is reviewable -- it is
 # not; terraform.tfvars is gitignored and must stay so, since this repository is public.
-resource "google_project_iam_member" "admin" {
-  for_each = toset(var.admin_members)
+resource "google_project_iam_member" "corpus_janitor" {
+  for_each = toset(var.corpus_janitor_members)
 
   project = var.project_id
-  role    = google_project_iam_custom_role.admin.id
+  role    = google_project_iam_custom_role.corpus_janitor.id
   member  = each.value
 
   condition {

@@ -10,12 +10,12 @@
 # during an incident.
 #
 # The three human roles are layers, not bundles. tfaReadOnly is the base every
-# person holds, and tfaPowerUser and tfaAdmin each carry only what they
+# person holds, and tfaPowerUser and tfaCorpusJanitor each carry only what they
 # add on top of it -- so a power user holds two roles and reads the corpus through the
 # read-only one. IAM allow policies are additive, so the effective permission set is
 # the union, and `mise run //deployment:grant` binds the whole stack in one command.
 #
-# Layering rather than self-contained roles because tfaAdmin is meant to be held
+# Layering rather than self-contained roles because tfaCorpusJanitor is meant to be held
 # briefly and then removed. Peeling off one layer leaves the person exactly as they
 # were; revoking a self-contained superset would strip their ordinary access with it,
 # which makes handing back a break-glass role something to put off.
@@ -152,9 +152,9 @@ resource "google_project_iam_custom_role" "power_user" {
   }
 }
 
-resource "google_project_iam_custom_role" "admin" {
-  role_id = "tfaAdmin"
-  title   = "Tenant First Aid admin (break glass)"
+resource "google_project_iam_custom_role" "corpus_janitor" {
+  role_id = "tfaCorpusJanitor"
+  title   = "Tenant First Aid corpus janitor (break glass)"
   # A custom role description is capped at 300 characters by the IAM API, which rejects
   # a longer one at apply time rather than truncating. The fuller reasoning is in
   # README.md; this stays within the cap.

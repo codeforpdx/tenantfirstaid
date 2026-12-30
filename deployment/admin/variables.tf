@@ -68,12 +68,12 @@ variable "power_user_group" {
   }
 }
 
-variable "admin_members" {
+variable "corpus_janitor_members" {
   description = <<-EOT
     Principals allowed to delete corpus artifacts by hand, including promoted ones.
 
     Optional, and empty by default. Setting it is not the recommended route: prefer a
-    grant made with `mise run //deployment:grant --role admin`, which leaves no
+    grant made with `mise run //deployment:grant --role corpus-janitor`, which leaves no
     address on disk at all.
 
     Membership of this role is not reviewable through git and cannot be made so.
@@ -90,7 +90,7 @@ variable "admin_members" {
   default     = []
 
   validation {
-    condition     = alltrue([for m in var.admin_members : can(regex("^(user|group|serviceAccount):.+@", m))])
+    condition     = alltrue([for m in var.corpus_janitor_members : can(regex("^(user|group|serviceAccount):.+@", m))])
     error_message = "Each entry must be a user:, group: or serviceAccount: principal with an email address, e.g. user:you@example.com. This role can delete a promoted corpus, so a typo or a bare allUsers/allAuthenticatedUsers value must fail here rather than either erroring deep in a provider call or granting public access."
   }
 }

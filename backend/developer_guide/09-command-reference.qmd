@@ -128,7 +128,7 @@ needs project-admin rights; `list-access` is read-only and needs only
 | Task          | Purpose                                                                       |
 | ------------: | :---------------------------------------------------------------------------- |
 | `list-access` | Show who currently holds each Tenant First Aid custom role.                     |
-| `grant`       | Grant or revoke a role for one person. Takes the Google account as a positional argument, plus `--role <read-only\|power-user\|admin>`, `--revoke`, `--expires <days>`, `--dry-run`. |
+| `grant`       | Grant or revoke a role for one person. Takes the Google account as a positional argument, plus `--role <read-only\|power-user\|corpus-janitor>`, `--revoke`, `--expires <days>`, `--dry-run`. |
 | `apply-admin` | Apply the role definitions themselves. Needs elevation (`--elevate`); `--plan-only` shows the plan without applying. |
 
 : Access tasks {#tbl-access-tasks}

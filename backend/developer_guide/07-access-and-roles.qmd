@@ -24,7 +24,7 @@ Each column below is a role you may hold. They **stack** — see
 *and* `tfaPowerUser`, and the second column should be read as "what
 holding the second role adds."
 
-| What you want to do | `tfaReadOnly` | `+ tfaPowerUser` | `+ tfaAdmin` |
+| What you want to do | `tfaReadOnly` | `+ tfaPowerUser` | `+ tfaCorpusJanitor` |
 |:---|:-:|:-:|:-:|
 | Run the backend locally and hold a chat turn against the promoted corpus | ✅ | | |
 | Run an evaluation with `uv run run-langsmith-evaluation` | ✅ | | |
@@ -50,7 +50,7 @@ scripts' output directly rather than through a listing command.
 Two things are deliberately absent from every column.
 
 **Nobody holds routine deletion.** Collecting an expired, unreferenced artifact
-will be the job of the reaper, a scheduled job that is not built yet. `tfaAdmin`
+will be the job of the reaper, a scheduled job that is not built yet. `tfaCorpusJanitor`
 exists for what such a job cannot reach, not as a faster way to tidy up — see "The
 roles, and where the line is drawn" in `deployment/admin/README.md`.
 
@@ -71,11 +71,11 @@ in this chapter stop describing what you can do.
 ## Roles are layers {#roles-are-layers}
 
 `tfaReadOnly` is the base that every person holds. `tfaPowerUser` and
-`tfaAdmin` contain **only what they add on top of it** — neither is usable
+`tfaCorpusJanitor` contain **only what they add on top of it** — neither is usable
 on its own. IAM allow policies are additive, so holding two roles gives you the
 union, and the grant command binds the whole stack in one go.
 
-The reason is revocation, not tidiness. `tfaAdmin` is meant to be held for
+The reason is revocation, not tidiness. `tfaCorpusJanitor` is meant to be held for
 a task and handed back. If it were a self-contained superset, handing it back
 would strip your day-to-day access along with it — and a revoke that breaks
 somebody's laptop is a revoke that gets postponed indefinitely. As a layer, it
@@ -94,7 +94,7 @@ mise run //deployment:grant you@example.com --role read-only
 mise run //deployment:grant you@example.com --role power-user
 
 # Break glass, for a task, lapsing after a week.
-mise run //deployment:grant you@example.com --role admin --expires 7
+mise run //deployment:grant you@example.com --role corpus-janitor --expires 7
 ```
 
 `--role power-user` binds the whole stack, so there is no need to ask for
@@ -107,7 +107,7 @@ the stack gets the same date. To renew, the admin runs the same command again.
 `list-access` marks rows that have expired or will within 30 days; there is no
 automatic reminder.
 
-A shorter grant never cuts into a longer one already held, so a week of `admin`
+A shorter grant never cuts into a longer one already held, so a week of `corpus-janitor`
 leaves your ordinary access as it was. `--revoke` removes only the layer you name.
 :::
 
@@ -126,7 +126,7 @@ see the underlying `PermissionDenied` error rather than a hint. If you hit one:
 3. **Ask for the layer, not for more.** The roles are narrow on purpose; the
    answer to "I could not delete it" is almost never "grant me delete."
 
-::: {.callout-tip title="If you are reaching for `tfaAdmin` regularly, something else is wrong"}
+::: {.callout-tip title="If you are reaching for `tfaCorpusJanitor` regularly, something else is wrong"}
 Most manual deletions are evidence of a gap somewhere else — a lease that should
 have been stamped at creation, a pairing that should have been recorded in a
 manifest, a skip reason the reaper should have handled. The fix usually belongs

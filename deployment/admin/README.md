@@ -214,7 +214,7 @@ its own deploy-time permissions.
 |---|---|---|
 | `tfaReadOnly` | anyone running the app or an evaluation locally | query datastores and call the model — read only |
 | `tfaPowerUser` | whoever provisions scratch artifacts | create buckets/datastores/apps, upload, promote |
-| `tfaAdmin` | granted for a task, then removed | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
+| `tfaCorpusJanitor` | granted for a task, then removed | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
 
 **The three roles are layers, not bundles.** `tfaReadOnly` is the base every
 person holds; the other two carry only what they add on top of it. A power user holds two
@@ -222,7 +222,7 @@ roles, and reads the corpus through the read-only one. IAM allow policies are ad
 so the effective set is the union, and `mise run //deployment:grant` binds the whole stack
 in one command — `--role power-user` grants both.
 
-The layering is there for `tfaAdmin`, which is meant to be held briefly and handed
+The layering is there for `tfaCorpusJanitor`, which is meant to be held briefly and handed
 back. Peeling off one layer returns someone to ordinary access; revoking a self-contained
 superset would strip their day-to-day permissions with it, and a revoke that breaks
 somebody's laptop is a revoke that gets postponed. So `--revoke` removes only the layer
@@ -235,10 +235,10 @@ takes one revoke per layer they hold, highest first (see the root
 **The split is drawn at destruction, not at convenience.** A power user can create
 anything and promote artifacts but cannot delete directly. Routine collection is left to
 the reaper, a scheduled job that is not built yet and will bring its own role. Until then,
-`tfaAdmin` is the only role here that can delete.
+`tfaCorpusJanitor` is the only role here that can delete.
 
 **That line is narrower than it sounds.** `tfaPowerUser` and
-`tfaAdmin` both hold `storage.buckets.update` at project scope, which can add a
+`tfaCorpusJanitor` both hold `storage.buckets.update` at project scope, which can add a
 bucket lifecycle rule that deletes its objects immediately — functionally equivalent to
 the delete permission each role deliberately withholds, and not limited to the corpus
 buckets any of them is meant to touch (`tfaPowerUser`'s `storage.objects.get` has
@@ -288,7 +288,7 @@ committed anywhere in this repository yet, so there is nothing yet to name in an
 condition for it either. See the matching comments in `roles.tf` for where that stands
 per role, and revisit once the environment-pointer files land.
 
-`tfaAdmin` is consequently **the most dangerous role in the project.** It can delete a
+`tfaCorpusJanitor` is consequently **the most dangerous role in the project.** It can delete a
 corpus an environment is serving, and nothing in IAM stops it. Most manual deletions are
 evidence of a gap elsewhere; fix that rather than granting this.
 

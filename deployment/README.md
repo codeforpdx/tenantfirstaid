@@ -186,12 +186,12 @@ running the same grant again renews one. See
 [Expiring grants](admin/README.md#expiring-grants).
 
 The roles are layers, so the power-user line above grants `tfaReadOnly` alongside
-`tfaPowerUser`. `tfaAdmin` is the one meant to be handed back, so grant it for
+`tfaPowerUser`. `tfaCorpusJanitor` is the one meant to be handed back, so grant it for
 a task with a short lifetime. A base layer already held for longer keeps its date, and a
 revoke removes only the layer named:
 
-    mise run //deployment:grant user:someone@gmail.com --role admin --expires 1
-    mise run //deployment:grant user:someone@gmail.com --role admin --revoke
+    mise run //deployment:grant user:someone@gmail.com --role corpus-janitor --expires 1
+    mise run //deployment:grant user:someone@gmail.com --role corpus-janitor --revoke
 
 Because a revoke removes only the layer named by `--role` (read-only, if omitted), fully
 offboarding someone holding a higher layer takes one revoke per layer they were granted,
