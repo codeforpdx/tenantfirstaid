@@ -332,7 +332,7 @@ usage = '''
 arg "<principal>" help="An EXISTING Google account, e.g. someone@gmail.com. This binds a role to an identity; it never creates one. A bare address is treated as a user."
 flag "--role <role>" help="read-only (default), power-user, or admin." default="read-only"
 flag "--revoke" help="Remove the binding instead of adding it. Offboarding."
-flag "--expires <days>" help="Make the grant lapse after N days. Standing access is the thing worth minimising; a read-only user who still needs it re-asks."
+flag "--expires <days>" help="Lifetime of every role granted, in days (default 365), or never. Running the grant again renews it." default="365"
 flag "--dry-run" help="Print the change without making it."
 '''
 run = '''
@@ -461,18 +461,21 @@ else
   expiry=""
 fi
 
-if [ -n "${usage_expires:-}" ] && [ -z "${usage_revoke:-}" ]; then
-  case "${usage_expires}" in
-    ''|*[!0-9]*) echo "--expires takes a whole number of days." >&2; exit 1 ;;
+# Grants expire unless the caller says otherwise, so that someone who leaves loses access
+# without anybody having to remember to revoke it. A revoke ignores --expires.
+expires="${usage_expires:-365}"
+if [ -z "${usage_revoke:-}" ] && [ "$expires" != "never" ]; then
+  case "$expires" in
+    ''|*[!0-9]*) echo "--expires takes a whole number of days, or never." >&2; exit 1 ;;
   esac
   # python3 rather than `date -u -d`, which is GNU-only and fails on macOS.
   expiry=$(python3 -c "import datetime,sys
 print((datetime.datetime.now(datetime.timezone.utc)
-       + datetime.timedelta(days=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%SZ'))" "$usage_expires")
-  echo "$verb $named_role_id $preposition $member, expiring $expiry"
-  case "$target_role_ids" in
-    *" "*) echo "  base layers granted without an expiry: ${target_role_ids% *}" ;;
-  esac
+       + datetime.timedelta(days=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%SZ'))" "$expires")
+  echo "$verb $target_role_ids $preposition $member, expiring $expiry"
+  echo "  a later expiry already held still applies; to shorten access, revoke first."
+elif [ -z "${usage_revoke:-}" ]; then
+  echo "$verb $target_role_ids $preposition $member, with no expiry"
 else
   echo "$verb $target_role_ids $preposition $member"
 fi
@@ -504,43 +507,28 @@ if [ "$named_role_id" = "tfaAdmin" ] && [ -z "${usage_revoke:-}" ]; then
   [ "$confirm" = "grant" ] || { echo "aborted."; exit 1; }
 fi
 
-# Whether a base layer is already bound, in any condition -- used below to avoid adding a
-# second, unconditional binding for a role the caller holds only conditionally.
-role_bound() {
-  gcloud projects get-iam-policy "$project" \
-    --flatten="bindings[].members" \
-    --filter="bindings.role=projects/$project/roles/$1 AND bindings.members=$member" \
-    --format="value(bindings.role)" | grep -q .
-}
-
 # Allow policies are additive, so an expiring grant beside one with no expiry never
 # lapses. A binding has no expiry when its condition does not mention request.time.
-if [ -n "$expiry" ] && gcloud projects get-iam-policy "$project" \
-    --flatten="bindings[].members" \
-    --filter="bindings.role=projects/$project/roles/$named_role_id AND bindings.members=$member" \
-    --format="value(bindings.role, bindings.condition.expression)" \
-    | grep -v 'request\.time' | grep -q .; then
-  echo "warning: $member already holds $named_role_id with no expiry, so access will NOT lapse." >&2
-  echo "To make it expire, run grant with --role ${usage_role} --revoke first, then grant again." >&2
+if [ -n "$expiry" ]; then
+  for role_id in $target_role_ids; do
+    if gcloud projects get-iam-policy "$project" \
+        --flatten="bindings[].members" \
+        --filter="bindings.role=projects/$project/roles/$role_id AND bindings.members=$member" \
+        --format="value(bindings.role, bindings.condition.expression)" \
+        | grep -v 'request\.time' | grep -q .; then
+      echo "warning: $member already holds $role_id with no expiry, so it will NOT lapse." >&2
+      echo "To make it expire, revoke that role first, then grant again." >&2
+    fi
+  done
 fi
 
 # Granting needs resourcemanager.projects.setIamPolicy, which a projectIamAdmin or Owner
 # already holds -- no elevation, unlike apply-admin. Anyone who cannot run this should not
 # be onboarding people.
 for role_id in $target_role_ids; do
-  # A base layer already held is left exactly as it is, rather than re-added with
-  # --condition=None. Without this, someone granted `--role read-only --expires 30` and
-  # later `--role power-user` (no --expires) ends up holding tfaReadOnly twice --
-  # once expiring, once not -- and IAM policies are additive, so the unconditional copy
-  # makes the expiry meaningless. This only runs on the add path: a revoke's
-  # target_role_ids is the named layer alone, so it never touches a base layer.
-  if [ -z "${usage_revoke:-}" ] && [ "$role_id" != "$named_role_id" ] && role_bound "$role_id"; then
-    echo "  = $role_id (already held; left as-is)"
-    continue
-  fi
-  # The expiry goes on the named layer alone. A break-glass grant should lapse back to
-  # ordinary access, so time-bounding the read-only base underneath it would expire the
-  # very thing the layering exists to preserve.
+  # Every layer gets the same expiry, base roles included, so that one command renews
+  # the whole stack and nothing is left behind when it lapses. Adding a binding never
+  # shortens access: a base role already held for longer keeps its later date.
   #
   # tfaPowerUser and tfaAdmin additionally always carry the exclude-state-
   # bucket condition, expiry or not -- these are the two roles that mix storage.* with
@@ -553,7 +541,7 @@ for role_id in $target_role_ids; do
       tfaPowerUser|tfaAdmin) storage_condition="$exclude_state_bucket" ;;
       *)                                  storage_condition="" ;;
     esac
-    if [ -n "$expiry" ] && [ "$role_id" = "$named_role_id" ]; then
+    if [ -n "$expiry" ]; then
       # No commas in the expression: gcloud splits --condition on them.
       if [ -n "$storage_condition" ]; then
         role_condition_arg="--condition=title=tfa grant expiry,description=Lapses unless renewed; also withholds storage permissions from the OpenTofu state bucket.,expression=($storage_condition) && (request.time < timestamp(\"$expiry\"))"
@@ -609,7 +597,15 @@ rows=$(gcloud projects get-iam-policy tenantfirstaid \
   --flatten="bindings[].members" \
   --filter="bindings.role:projects/tenantfirstaid/roles/tfa" \
   --format=json | python3 -c '
-import json, re, sys
+import datetime, json, re, sys
+
+now = datetime.datetime.now(datetime.timezone.utc)
+forever = datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
+
+def lapses(text):
+    if text == "never":
+        return forever
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 rows = []
 for entry in json.load(sys.stdin):
@@ -622,9 +618,25 @@ for entry in json.load(sys.stdin):
         expiry.group(1) if expiry else "never",
         condition.get("title", "-"),
     ))
+# A renewal adds a binding beside the old one, so only the latest one counts.
+latest = {}
+for role, member, expires, _ in rows:
+    latest[role, member] = max(latest.get((role, member), lapses(expires)), lapses(expires))
+
+def status(role, member, expires):
+    until = lapses(expires)
+    if until < latest[role, member]:
+        return "superseded"
+    if until <= now:
+        return "EXPIRED"
+    if until <= now + datetime.timedelta(days=30):
+        return "expires soon"
+    return "ok"
+
 if rows:
-    rows = [("ROLE", "PRINCIPAL", "EXPIRES", "CONDITION")] + sorted(rows)
-    widths = [max(len(row[i]) for row in rows) for i in range(4)]
+    rows = [(r, m, e, status(r, m, e), c) for r, m, e, c in sorted(rows)]
+    rows = [("ROLE", "PRINCIPAL", "EXPIRES", "STATUS", "CONDITION")] + rows
+    widths = [max(len(row[i]) for row in rows) for i in range(5)]
     for row in rows:
         print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
 ')

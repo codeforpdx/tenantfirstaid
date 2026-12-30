@@ -101,10 +101,14 @@ mise run //deployment:grant you@example.com --role admin --expires 7
 `read-only` first. `mise run //deployment:list-access` shows who currently
 holds what.
 
-::: {.callout-important title="Break-glass grants expire; base layers do not"}
-`--expires` time-bounds **only the top layer**. When a `admin` grant
-lapses you drop back to ordinary read-only or power-user access, not to
-nothing. The same is true of `--revoke`, which removes only the layer you name.
+::: {.callout-important title="Access expires, and is renewed by granting again"}
+Every grant lasts 365 days unless `--expires` says otherwise, and every role in
+the stack gets the same date. To renew, the admin runs the same command again.
+`list-access` marks rows that have expired or will within 30 days; there is no
+automatic reminder.
+
+A shorter grant never cuts into a longer one already held, so a week of `admin`
+leaves your ordinary access as it was. `--revoke` removes only the layer you name.
 :::
 
 ## What to do when something is denied

@@ -80,6 +80,7 @@ Onboarding is two commands run by two different people, and the order matters:
     mise run //deployment:grant user:someone@gmail.com
     mise run //deployment:grant user:someone@gmail.com --role power-user
     mise run //deployment:grant user:someone@gmail.com --expires 90
+    mise run //deployment:grant user:someone@gmail.com --expires never
     mise run //deployment:grant user:someone@gmail.com --revoke
     mise run //deployment:list-access
 
@@ -106,13 +107,22 @@ verification is delegated to it rather than reimplemented beside it.
 
 ### Expiring grants
 
-`--expires <days>` attaches a `request.time` condition, so the binding lapses on its own
-and a contributor who still needs access re-asks. Minimising *standing* privilege is the
-part of modern access practice worth adopting here, and unlike address typos it has no
-other mitigation.
+Every grant expires after 365 days unless `--expires` says otherwise, so someone who has
+moved on loses access without anybody having to remember to revoke it. The binding carries
+a `request.time` condition, and every role in the stack gets the same date.
 
-It is opt-in rather than the default, because a grant that silently expires mid-task is
-its own failure mode, and the right default depends on how the project actually onboards.
+**Renewing is the same command again.** It adds a binding with a later date, and access
+lasts until the latest one. It therefore cannot shorten access: revoke first, then grant
+again. Old bindings stay in the policy, marked `superseded` by `list-access`, until the
+role is revoked. There is no automatic reminder, so run `list-access` now and then and
+look for `expires soon`.
+
+`--expires never` makes a permanent grant, for the cases that should be deliberate.
+
+**This cannot lock out the administrators.** `grant` does not bind Project IAM Admin or
+Owner, so nothing here puts a date on them, and their holders can grant any role again.
+Keep those bindings without an expiry.
+
 `--revoke` passes `--all`, so it removes a binding whether or not it carries a condition;
 a revoke that named no condition would report success while leaving an expiring grant in
 place.
@@ -213,7 +223,7 @@ The layering is there for `tfaAdmin`, which is meant to be held briefly and hand
 back. Peeling off one layer returns someone to ordinary access; revoking a self-contained
 superset would strip their day-to-day permissions with it, and a revoke that breaks
 somebody's laptop is a revoke that gets postponed. So `--revoke` removes only the layer
-named, and `--expires` time-bounds only that layer, leaving the base permanent. That also
+named, while `--expires` dates every layer the grant binds. That also
 means a bare `--role read-only --revoke` is not full offboarding on its own for someone
 who was also granted a higher layer — it leaves that layer bound. Fully offboarding them
 takes one revoke per layer they hold, highest first (see the root

@@ -175,16 +175,20 @@ a broad predefined one. Ask in the Discord channel, as before. Once `admin/` is 
     mise run //backend:whoami                             # -> user:someone@gmail.com
 
     # the admin pastes it verbatim:
-    mise run //deployment:grant user:someone@gmail.com                     # tfaReadOnly
+    mise run //deployment:grant user:someone@gmail.com                     # tfaReadOnly, 365 days
     mise run //deployment:grant user:someone@gmail.com --role power-user
-    mise run //deployment:grant user:someone@gmail.com --expires 90        # lapses on its own
+    mise run //deployment:grant user:someone@gmail.com --expires 90        # shorter lifetime
     mise run //deployment:grant user:someone@gmail.com --revoke            # removes tfaReadOnly only
     mise run //deployment:list-access                                      # who holds what
 
+Grants expire after 365 days unless `--expires` says otherwise (`never` is allowed), and
+running the same grant again renews one. See
+[Expiring grants](admin/README.md#expiring-grants).
+
 The roles are layers, so the power-user line above grants `tfaReadOnly` alongside
 `tfaPowerUser`. `tfaAdmin` is the one meant to be handed back, so grant it for
-a task and let it lapse; the base layer underneath stays, and a revoke removes only the
-layer named:
+a task with a short lifetime. A base layer already held for longer keeps its date, and a
+revoke removes only the layer named:
 
     mise run //deployment:grant user:someone@gmail.com --role admin --expires 1
     mise run //deployment:grant user:someone@gmail.com --role admin --revoke
@@ -210,7 +214,7 @@ is not, and why Google Groups remain the intended end state — all in
 
     mise run //deployment:check                    # formatting and config validity
 
-It needs no GCP credentials. The first apply of `deployment/admin/` is what proves the
+It needs no GCP credentials. Applying `deployment/admin/` is what proves the
 rest, and it fails loudly if a permission name is wrong — which is the real verification
 for the permission table above.
 
