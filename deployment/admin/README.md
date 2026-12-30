@@ -318,6 +318,7 @@ people, and GitHub's OIDC issues them only to Actions workflows.
 | `roles.tf` | the three custom roles, with the audit evidence for each permission in comments |
 | `bindings.tf` | the optional group bindings, and any listed admins |
 | `service_accounts.tf` | a note on the hand-made accounts still to import |
+| `removed.tf` | the reaper's resources, forgotten by OpenTofu but left in the project |
 | `variables.tf` | inputs, all optional except `project_id` |
 | `outputs.tf` | the role IDs |
 | `versions.tf` | provider pins and the GCS backend |

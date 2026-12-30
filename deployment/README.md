@@ -117,9 +117,11 @@ legible rather than a console click that stays granted:
 * **Time-boxed.** Each binding carries a `request.time` condition, so it lapses on its own
   even if the revoke never runs — a closed laptop or a Ctrl-C mid-apply cannot leave a
   standing `roleAdmin` grant behind.
-* **Narrow.** Only `iam.roleAdmin` and `storage.admin`, only for
-  roles the caller does not already hold, and never Owner. The second is there because
-  `tofu init` reads the state bucket and `storage.buckets.get` is not in the first
+* **Narrow.** Only `iam.roleAdmin`, `iam.serviceAccountAdmin` and `storage.admin`, only for
+  roles the caller does not already hold, and never Owner. `iam.serviceAccountAdmin` is
+  there only until [`admin/removed.tf`](admin/removed.tf) has been applied, because the
+  plan has to read the reaper's service account. `storage.admin` is there because
+  `tofu init` reads the state bucket and `storage.buckets.get` is not in `iam.roleAdmin`
   — nor in any of the three roles this project defines. It is also the one grant broad
   enough to matter if it outlived its window, so it is narrowed by *resource* as well as by
   time: its condition pins it to `projects/_/buckets/tenantfirstaid-tofu-state` and the

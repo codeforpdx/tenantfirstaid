@@ -181,8 +181,10 @@ print((datetime.datetime.now(datetime.timezone.utc)
   # Each role is skipped only if this exact role is already bound to the caller, in any
   # condition; otherwise it is granted. A caller who already holds it is never registered
   # for revoke, so the exit trap cannot strip access they came in with.
+  # serviceAccountAdmin is here because the state still lists the reaper's service
+  # account until admin/removed.tf has been applied, and planning has to read it.
   time_bound="request.time < timestamp(\"$expiry\")"
-  for role in roles/iam.roleAdmin roles/storage.admin; do
+  for role in roles/iam.roleAdmin roles/iam.serviceAccountAdmin roles/storage.admin; do
     if role_bound "$role"; then
       echo "  = $role (already held)"
       continue
@@ -230,7 +232,7 @@ print((datetime.datetime.now(datetime.timezone.utc)
         "https://cloudresourcemanager.googleapis.com/v1/projects/$project:testIamPermissions" \
         -H "Authorization: Bearer $CLOUDSDK_AUTH_ACCESS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d '{"permissions":["iam.roles.create"]}') || {
+        -d '{"permissions":["iam.roles.create","iam.serviceAccounts.get"]}') || {
         echo "could not reach the Cloud Resource Manager API to check propagation." >&2
         return 1
       }
@@ -262,6 +264,8 @@ print((datetime.datetime.now(datetime.timezone.utc)
             gcloud storage buckets describe "gs://$state_bucket" >/dev/null 2>&1 || return 1 ;;
           roles/iam.roleAdmin)
             case " $perms " in *" iam.roles.create "*) ;; *) return 1 ;; esac ;;
+          roles/iam.serviceAccountAdmin)
+            case " $perms " in *" iam.serviceAccounts.get "*) ;; *) return 1 ;; esac ;;
           *)
             return 1 ;;
         esac
