@@ -575,7 +575,7 @@ fi
 '''
 
 [tasks.list-access]
-description = "Show who holds each Tenant First Aid custom role."
+description = "Show who holds each Tenant First Aid role, and who can grant access."
 tools = { gcloud = "586.0.0" }
 run = '''
 set -eu
@@ -593,10 +593,12 @@ export CLOUDSDK_AUTH_ACCESS_TOKEN
 
 # The roster is the project IAM policy rather than a file in this repository, so this is
 # how you read it.
-rows=$(gcloud projects get-iam-policy tenantfirstaid \
+# Captured before parsing, so that a failed call stops the task instead of reaching python.
+policy=$(gcloud projects get-iam-policy tenantfirstaid \
   --flatten="bindings[].members" \
-  --filter="bindings.role:projects/tenantfirstaid/roles/tfa" \
-  --format=json | python3 -c '
+  --format=json)
+
+printf '%s' "$policy" | python3 -c '
 import datetime, json, re, sys
 
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -607,13 +609,25 @@ def lapses(text):
         return forever
     return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
+custom = "projects/tenantfirstaid/roles/tfa"
+# Built-in roles whose holders can change who has access.
+granting = (
+    "roles/owner",
+    "roles/resourcemanager.organizationAdmin",
+    "roles/resourcemanager.projectIamAdmin",
+    "roles/iam.securityAdmin",
+)
+
 rows = []
 for entry in json.load(sys.stdin):
     binding = entry["bindings"]
+    role = binding["role"]
+    if not (role.startswith(custom) or role in granting):
+        continue
     condition = binding.get("condition") or {}
     expiry = re.search("request[.]time < timestamp[(]\"([^\"]+)\"", condition.get("expression", ""))
     rows.append((
-        binding["role"].rsplit("/", 1)[-1],
+        role,
         binding["members"],
         expiry.group(1) if expiry else "never",
         condition.get("title", "-"),
@@ -633,25 +647,35 @@ def status(role, member, expires):
         return "expires soon"
     return "ok"
 
-if rows:
-    rows = [(r, m, e, status(r, m, e), c) for r, m, e, c in sorted(rows)]
-    rows = [("ROLE", "PRINCIPAL", "EXPIRES", "STATUS", "CONDITION")] + rows
-    widths = [max(len(row[i]) for row in rows) for i in range(5)]
-    for row in rows:
+def table(selected):
+    out = sorted((r.rsplit("/", 1)[-1], m, e, status(r, m, e), c) for r, m, e, c in selected)
+    out = [("ROLE", "PRINCIPAL", "EXPIRES", "STATUS", "CONDITION")] + out
+    widths = [max(len(row[i]) for row in out) for i in range(5)]
+    for row in out:
         print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
-')
 
-# An empty result is ambiguous enough to be worth a sentence: it means nobody holds a
-# custom role, which before admin/ has been applied is because none of them exist.
-if [ -z "$rows" ]; then
-  echo "No principals hold a Tenant First Aid custom role."
-  # Not `apply-admin --plan-only`: that still runs `tofu init`, which reads the state
-  # bucket and fails for a projectIamAdmin holder without --elevate. This is read-only
-  # and needs only iam.roles.list, which most admins already hold.
-  echo "If that is unexpected, check the roles exist: gcloud iam roles list --project=tenantfirstaid --filter=name:tfa"
-else
-  echo "$rows"
-fi
+held = [row for row in rows if row[0].startswith(custom)]
+admins = [row for row in rows if row[0] in granting]
+
+if held:
+    table(held)
+else:
+    # An empty result is ambiguous enough to be worth a sentence: it means nobody holds a
+    # custom role, which before admin/ has been applied is because none of them exist.
+    # The hint is not `apply-admin --plan-only`: that still runs `tofu init`, which reads
+    # the state bucket and fails for a projectIamAdmin holder without --elevate. Listing
+    # the roles is read-only and needs only iam.roles.list, which most admins already hold.
+    print("No principals hold a Tenant First Aid custom role.")
+    print("If that is unexpected, check the roles exist: gcloud iam roles list --project=tenantfirstaid --filter=name:tfa")
+
+print()
+print("Can grant access (built into Google Cloud; `grant` does not bind these):")
+if admins:
+    table(admins)
+else:
+    print("No holders in the project policy.")
+print("Only the project policy is read, so roles inherited from the organization or a folder are not listed.")
+'
 '''
 
 [tasks.check]

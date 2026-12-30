@@ -84,6 +84,9 @@ Onboarding is two commands run by two different people, and the order matters:
     mise run //deployment:grant user:someone@gmail.com --revoke
     mise run //deployment:list-access
 
+`list-access` also shows who can grant access: Owner and the other built-in roles that can
+change the project policy.
+
 **Why the contributor reports their own identity, rather than the admin being told an
 address.** This is the part of onboarding that would otherwise want an invite system --
 mail a secret to the address, have the person send it back -- and the handoff above is
