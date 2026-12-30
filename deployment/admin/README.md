@@ -294,6 +294,28 @@ evidence of a gap elsewhere; fix that rather than granting this.
 
 ---
 
+## No separate admin role
+
+There is no custom role for administering the project. Project IAM Admin and Organization
+Administrator, held on the project, already grant and revoke roles. When a holder needs
+more, they grant it to themselves for a short time and remove it afterwards, as
+`apply-admin --elevate` does for the length of an apply.
+
+| To do this | Project IAM Admin or Organization Administrator | Owner |
+|---|---|---|
+| Grant and revoke the `tfa*` roles | Directly | Directly |
+| Apply `deployment/admin/` | With `apply-admin --elevate` | Directly |
+| Delete or restore corpus artifacts | After granting itself `tfaCorpusJanitor` | Directly |
+| Read audit logs | After granting itself `roles/logging.viewer` | Directly |
+| Delete the project | After granting itself a role that allows it | Directly |
+| Manage the billing account | Not from the project: billing roles are set on the billing account | Same |
+
+A custom admin role could not prevent any of this, because anyone who can set the project
+policy can give themselves more. Audit logs have no elevation flag yet; grant the role
+with an expiry, and add a flag if the need becomes routine.
+
+---
+
 ## Groups: the intended end state, and the narrow reason for it
 
 `read_only_group` and `power_user_group` accept a `group:` principal and bind it
