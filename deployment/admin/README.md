@@ -301,7 +301,7 @@ Administrator, held on the project, already grant and revoke roles. When a holde
 more, they grant it to themselves for a short time and remove it afterwards, as
 `apply-admin --elevate` does for the length of an apply.
 
-| To do this | Project IAM Admin or Organization Administrator | Owner |
+| To do this | `roles/resourcemanager.projectIamAdmin` or `roles/resourcemanager.organizationAdmin` | `roles/owner` |
 |---|---|---|
 | Grant and revoke the `tfa*` roles | Directly | Directly |
 | Delete or restore corpus artifacts | After granting itself `tfaCorpusJanitor` | Directly |
