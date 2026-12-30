@@ -100,8 +100,9 @@ jobs:
             uv python install --upgrade "$UV_PYTHON"
 
             # Install exactly what uv.lock records, and fail if it is out of date.
-            # Compiling now keeps the workers from doing it at startup.
-            uv sync --locked --no-dev --compile-bytecode
+            # Compiling bytecode now keeps the workers from doing it at startup. --no-build
+            # stops with a clear error if a dependency would need a source build.
+            uv sync --locked --no-dev --no-build --compile-bytecode
 
             # Inject environment secrets
             sudo mkdir -p /etc/tenantfirstaid

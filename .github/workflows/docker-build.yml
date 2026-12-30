@@ -1,13 +1,16 @@
 name: Docker Build
 
 # Nothing else in CI builds these images. The builds are slow, so they run only when a
-# pull request changes a Dockerfile, a lock file or this workflow. Do not make this a
-# required check, because it would stay pending on every other pull request.
+# pull request changes a Dockerfile, a .dockerignore, a lock file, backend/pyproject.toml
+# or this workflow. Do not make this a required check, because it would stay pending on
+# every other pull request.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
       - "**/Dockerfile"
+      - "**/.dockerignore"
+      - "backend/pyproject.toml"
       - "backend/uv.lock"
       - "frontend/package-lock.json"
       - ".github/workflows/docker-build.yml"

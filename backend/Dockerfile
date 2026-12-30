@@ -25,9 +25,11 @@ COPY pyproject.toml uv.lock ./
 # -----------------------------------------------
 # deps-prod: install production dependencies only
 # -----------------------------------------------
+# --no-build fails this stage if a production dependency has no wheel, because the
+# droplets must not compile anything.
 FROM base AS deps-prod
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev --no-build
 
 # -----------------------------------------------
 # deps-dev: install all dependencies (incl. dev)
