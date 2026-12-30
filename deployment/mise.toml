@@ -285,9 +285,13 @@ fi
 # given rather than silently prefixed with admin/ -- prefixing an already-relative or
 # absolute path the caller typed produced a path that never existed, so the module
 # applied with defaults and the caller's group bindings were dropped with no error.
+#
+# The result is always absolute, because `tofu -chdir=admin/` resolves a relative
+# -var-file against admin/, not against the directory this task checks it from.
 case "$var_file" in
-  /*|*/*) var_file_path="$var_file" ;;
-  *)      var_file_path="admin/$var_file" ;;
+  /*)  var_file_path="$var_file" ;;
+  */*) var_file_path="$PWD/$var_file" ;;
+  *)   var_file_path="$PWD/admin/$var_file" ;;
 esac
 
 if [ -f "$var_file_path" ]; then
