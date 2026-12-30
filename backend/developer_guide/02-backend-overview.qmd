@@ -12,7 +12,7 @@ Google Gemini and Vertex AI RAG to produce grounded, jurisdiction-aware answers.
 ## Technology stack
 
 - **Flask 3.1** — web framework for the API endpoints.
-- **Python 3.12+** — application language (3.13 in the container image).
+- **Python 3.15** — application language.
 - **Gunicorn** — WSGI HTTP server in production.
 - **LangChain 1.1+** — agent orchestration.
 - **ChatGoogleGenerativeAI** (langchain-google-genai 4.0+) — the Gemini binding.

@@ -59,7 +59,7 @@ class HoursBlock(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _end_after_start(self) -> "HoursBlock":
+    def _end_after_start(self) -> HoursBlock:
         if self.end <= self.start:
             raise ValueError(f"end ({self.end}) must be after start ({self.start})")
         return self
@@ -122,4 +122,6 @@ def _load_referrals() -> list[Referral]:
 
 
 REFERRALS: Final[list[Referral]] = _load_referrals()
-REFERRALS_BY_ID: Final[dict[str, Referral]] = {r.id: r for r in REFERRALS}
+REFERRALS_BY_ID: Final[frozendict[str, Referral]] = frozendict(
+    {r.id: r for r in REFERRALS}
+)

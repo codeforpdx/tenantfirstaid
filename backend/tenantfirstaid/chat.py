@@ -23,8 +23,8 @@ from .schema import (
 
 
 def _classify_blocks(
-    stream: Generator[ContentBlock, Any, None],
-) -> Generator[ResponseChunk, Any, None]:
+    stream: Generator[ContentBlock, Any],
+) -> Generator[ResponseChunk, Any]:
     """Convert raw LangChain content blocks into typed [`ResponseChunk`](`~schema.ResponseChunk`) objects."""
     for content_block in stream:
         match content_block["type"]:
@@ -109,9 +109,9 @@ class ChatView(View):
         This ID is used to maintain context across multiple messages in the same chat session.
         """
 
-        def generate() -> Generator[str, Any, None]:
+        def generate() -> Generator[str, Any]:
             """Generator function that streams the response chunks as newline-delimited JSON."""
-            response_stream: Generator[ContentBlock, Any, None] = (
+            response_stream: Generator[ContentBlock, Any] = (
                 self.chat_manager.generate_streaming_response(
                     messages=messages,
                     city=city,

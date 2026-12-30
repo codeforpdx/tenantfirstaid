@@ -28,18 +28,18 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
-from langsmith import Client
-from langsmith.schemas import Example, TracerSessionResult
-from langsmith.types import Run
+lazy from langsmith import Client
+lazy from langsmith.schemas import Example, TracerSessionResult
+lazy from langsmith.types import Run
 
-from evaluate import tracing
-from evaluate.eval_history import write_variance_entry
-from evaluate.langsmith_evaluators import (
+lazy from evaluate import tracing
+lazy from evaluate.eval_history import write_variance_entry
+lazy from evaluate.langsmith_evaluators import (
     legal_correctness_evaluator,
     tone_evaluator,
 )
-from evaluate.langsmith_runs import query_runs, read_project
-from evaluate.results_display import ScenarioResult, print_consistency_stats
+lazy from evaluate.langsmith_runs import query_runs, read_project
+lazy from evaluate.results_display import ScenarioResult, print_consistency_stats
 
 # How many progress lines to emit during the thread-pool run.
 _PROGRESS_INTERVALS = 20
@@ -304,7 +304,7 @@ def measure_evaluator_variance(
                 per_run_scores[eval_name].append(scores_for_run)
 
         flat_scores: Dict[str, List[float]] = {
-            name: [s for run_scores in per_run_scores[name] for s in run_scores]
+            name: [*run_scores for run_scores in per_run_scores[name]]
             for name in evaluators
         }
         scenarios.append(

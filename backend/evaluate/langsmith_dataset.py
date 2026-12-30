@@ -41,28 +41,28 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar, cast
 
-import jsonschema
-from langchain_core.prompts import (
+lazy import jsonschema
+lazy from langchain_core.prompts import (
     ChatPromptTemplate,
     PromptTemplate,
     SystemMessagePromptTemplate,
 )
-from langchain_core.runnables import RunnableSequence
-from langsmith import Client
-from langsmith import utils as langsmith_utils
-from langsmith.schemas import TracerSessionResult
-from langsmith.types import Run, RunSelectField, TraceListRunsResponse
+lazy from langchain_core.runnables import RunnableSequence
+lazy from langsmith import Client
+lazy from langsmith import utils as langsmith_utils
+lazy from langsmith.schemas import TracerSessionResult
+lazy from langsmith.types import Run, RunSelectField, TraceListRunsResponse
 
-from evaluate import tracing
-from evaluate.eval_history import (
+lazy from evaluate import tracing
+lazy from evaluate.eval_history import (
     HISTORY_DIR,  # used in cmd_history_baseline for the full entry listing
     append_section,
     find_baseline,
     find_entry,
     parse_frontmatter,
 )
-from evaluate.langsmith_runs import RETENTION_DAYS, query_runs, read_project
-from evaluate.results_display import ScenarioResult, print_consistency_stats
+lazy from evaluate.langsmith_runs import RETENTION_DAYS, query_runs, read_project
+lazy from evaluate.results_display import ScenarioResult, print_consistency_stats
 
 EVALUATE_DIR = Path(__file__).parent
 DEFAULT_SCHEMA = EVALUATE_DIR / "langsmith_example_schema.json"
@@ -395,7 +395,7 @@ class ScenarioId(int):
     looks numeric but isn't.
     """
 
-    def __new__(cls, value: int) -> "ScenarioId":
+    def __new__(cls, value: int) -> ScenarioId:
         if type(value) is not int:
             raise TypeError(
                 f"ScenarioId must be constructed from a plain int, not "
@@ -405,7 +405,7 @@ class ScenarioId(int):
         return super().__new__(cls, value)
 
     @classmethod
-    def parse(cls, value: Any) -> "ScenarioId | None":
+    def parse(cls, value: Any) -> ScenarioId | None:
         """Return a ScenarioId for an int or whole-number float, else None.
 
         The metadata schema's "integer" type accepts a JSON number with no
@@ -435,7 +435,7 @@ class ScenarioId(int):
     # _load_examples) is ever built, this belongs there as `.scenario_id`, not
     # here.
     @classmethod
-    def from_metadata(cls, metadata: dict | None) -> "ScenarioId | None":
+    def from_metadata(cls, metadata: dict | None) -> ScenarioId | None:
         """Extract and parse scenario_id out of an example's metadata dict."""
         return cls.parse((metadata or {}).get("scenario_id"))
 
@@ -445,7 +445,7 @@ class ScenarioId(int):
     # `.scenario_id_or(default)`, not here — along with partition and sort_key
     # below, which have the same problem.
     @classmethod
-    def from_example(cls, example: dict) -> "ScenarioId":
+    def from_example(cls, example: dict) -> ScenarioId:
         """Return the example's scenario_id, raising if it carries none.
 
         This is what the local JSONL path wants: those records are schema-validated
@@ -462,7 +462,7 @@ class ScenarioId(int):
         return sc_id
 
     @classmethod
-    def from_example_or(cls, example: dict, default: _T) -> "ScenarioId | _T":
+    def from_example_or(cls, example: dict, default: _T) -> ScenarioId | _T:
         """Return the example's scenario_id, or default when it carries none.
 
         Examples authored by hand in the LangSmith web UI frequently lack a
@@ -479,7 +479,7 @@ class ScenarioId(int):
     @classmethod
     def partition(
         cls, examples: list[dict]
-    ) -> "tuple[dict[ScenarioId, dict], list[dict]]":
+    ) -> tuple[dict[ScenarioId, dict], list[dict]]:
         """Split examples into a {scenario_id: example} map plus the unlabeled ones.
 
         A duplicate scenario_id silently keeps only the last example that has it.
@@ -495,7 +495,7 @@ class ScenarioId(int):
         return by_id, unlabeled
 
     @classmethod
-    def existing_ids(cls, examples: Iterable[Any]) -> "set[ScenarioId]":
+    def existing_ids(cls, examples: Iterable[Any]) -> set[ScenarioId]:
         """Return the labeled ScenarioIds across a collection of examples.
 
         Each example need only expose a `.metadata` attribute (e.g. LangSmith SDK
@@ -512,7 +512,7 @@ class ScenarioId(int):
     # attribute access rather than a dict). Move to ExampleRecord alongside them
     # if that's ever built.
     @classmethod
-    def sort_key(cls, e: Any) -> "tuple[int, int | str]":
+    def sort_key(cls, e: Any) -> tuple[int, int | str]:
         """Sort key: labeled examples by scenario_id, unlabeled by example id."""
         sc_id = cls.from_metadata(e.metadata)
         if sc_id is not None:
@@ -585,7 +585,7 @@ def _adopt_metadata(example: dict, scenario_id: int) -> dict:
 
 def _adopt_warnings(
     example: dict,
-    validator: "jsonschema.Draft7Validator | None" = None,
+    validator: jsonschema.Draft7Validator | None = None,
     metadata: dict | None = None,
 ) -> list[str]:
     """Flag content problems common in UI-authored examples, for a human to review.
@@ -983,7 +983,7 @@ def _message_text(content: Any) -> str:
     return ""
 
 
-_TRANSCRIPT_ROLES = {"human": "User", "ai": "Assistant"}
+_TRANSCRIPT_ROLES = frozendict({"human": "User", "ai": "Assistant"})
 
 
 def _render_transcript(messages: Any) -> str:

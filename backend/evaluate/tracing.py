@@ -8,7 +8,7 @@ evaluation module require a project, credentials and a model it never uses.
 from dataclasses import dataclass
 from typing import Optional
 
-from tenantfirstaid.google_auth import load_env_file
+lazy from tenantfirstaid.google_auth import load_env_file
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class LangsmithConfig:
     """
 
     @classmethod
-    def from_env(cls) -> "LangsmithConfig":
+    def from_env(cls) -> LangsmithConfig:
         """Read the LangSmith settings from the same snapshot its siblings read.
 
         Call this where a client is built rather than binding the result at

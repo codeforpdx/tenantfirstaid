@@ -14,9 +14,9 @@ from pathlib import Path
 from textwrap import dedent
 from typing import Any, Dict, Final
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-from openevals import create_llm_as_judge
-from openevals.types import SimpleEvaluator
+lazy from langchain_google_genai import ChatGoogleGenerativeAI
+lazy from openevals import create_llm_as_judge
+lazy from openevals.types import SimpleEvaluator
 
 # NOTE: can (should?) use different models for chatbot LLM & evaluator
 EVALUATOR_MODEL_NAME: Final = "gemini-3-flash-preview"

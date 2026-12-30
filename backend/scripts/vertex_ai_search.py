@@ -23,12 +23,12 @@ from typing import Literal
 
 from google.cloud import discoveryengine_v1beta as discoveryengine
 
-from tenantfirstaid.datastores import CorpusConfig, DatastoreKey
-from tenantfirstaid.google_auth import (
+lazy from tenantfirstaid.datastores import CorpusConfig, DatastoreKey
+lazy from tenantfirstaid.google_auth import (
     discoveryengine_client_options,
 )
-from tenantfirstaid.langchain_tools import filter_builder, repair_mojibake
-from tenantfirstaid.location import OregonCity, UsaState
+lazy from tenantfirstaid.langchain_tools import filter_builder, repair_mojibake
+lazy from tenantfirstaid.location import OregonCity, UsaState
 
 SearchResult = discoveryengine.SearchResponse.SearchResult
 SpellMode = discoveryengine.SearchRequest.SpellCorrectionSpec.Mode

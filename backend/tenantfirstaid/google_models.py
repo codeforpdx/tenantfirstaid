@@ -50,13 +50,15 @@ def _strtobool(val: Optional[str]) -> bool:
     raise ValueError(f"Invalid truth value {val!r}")
 
 
-_SAFETY_SETTINGS_ALL_OFF: Mapping[HarmCategory, HarmBlockThreshold] = {
-    HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.OFF,
-    HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.OFF,
-    HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.OFF,
-    HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.OFF,
-    HarmCategory.HARM_CATEGORY_UNSPECIFIED: HarmBlockThreshold.OFF,
-}
+_SAFETY_SETTINGS_ALL_OFF: frozendict[HarmCategory, HarmBlockThreshold] = frozendict(
+    {
+        HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.OFF,
+        HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.OFF,
+        HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.OFF,
+        HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.OFF,
+        HarmCategory.HARM_CATEGORY_UNSPECIFIED: HarmBlockThreshold.OFF,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -90,7 +92,7 @@ class ModelConfig:
     """Maximum output tokens per response."""
 
     @classmethod
-    def _for_model_name(cls, model_name: str, env: Mapping[str, str]) -> "ModelConfig":
+    def _for_model_name(cls, model_name: str, env: Mapping[str, str]) -> ModelConfig:
         """Build this family's settings for ``model_name``, reading ``env`` for any rest.
 
         ``env`` is the snapshot :meth:`from_env` already took, passed on so that a
@@ -108,7 +110,7 @@ class ModelConfig:
         )
 
     @classmethod
-    def from_env(cls) -> "ModelConfig":
+    def from_env(cls) -> ModelConfig:
         """Read the model configuration from the environment.
 
         Dispatches over :data:`_FAMILIES` and refuses anything no family claims,
@@ -196,7 +198,7 @@ class Gemini25ModelConfig(ModelConfig):
     @classmethod
     def _for_model_name(
         cls, model_name: str, env: Mapping[str, str]
-    ) -> "Gemini25ModelConfig":
+    ) -> Gemini25ModelConfig:
         return cls(
             model_name=model_name,
             show_thinking=_strtobool(env.get("SHOW_MODEL_THINKING", "false")),
@@ -242,7 +244,7 @@ class GeminiHeliumModelConfig(ModelConfig):
     @classmethod
     def _for_model_name(
         cls, model_name: str, env: Mapping[str, str]
-    ) -> "GeminiHeliumModelConfig":
+    ) -> GeminiHeliumModelConfig:
         # TODO: Once langchain-google-genai adds Helium (not as of 2026-12-25), use its
         # defaults for temperature, top_p, max_tokens; keep safety_settings and
         # ThinkingLevel.MEDIUM.

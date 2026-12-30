@@ -4,8 +4,8 @@
 # derives the import name from the dist name works — notably `great-docs lint`, which
 # (unlike `great-docs build`) ignores the `module:` override in great-docs.yml.
 name = "tenantfirstaid"
-version = "0.5.0"
-requires-python = ">=3.12,<3.14" # langchain_core triggers a Pydantic V1 warning, https://github.com/langchain-ai/langchain/issues/34441
+version = "0.6.0"
+requires-python = ">=3.15,<3.16"
 dependencies = [
   "flask>=3.1.3",
   "flask-mailman>=1.1.1",

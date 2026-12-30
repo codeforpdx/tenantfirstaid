@@ -45,7 +45,7 @@ class OregonCity(StrEnum):
     """Eugene, Oregon, a city known for its progressive housing policies and code enforcement."""
 
     @classmethod
-    def from_maybe_str(cls, c: Optional[str] = None) -> Optional["OregonCity"]:
+    def from_maybe_str(cls, c: Optional[str] = None) -> Optional[OregonCity]:
         """Parse a city string to an OregonCity enum value.
 
         Args:
@@ -80,7 +80,7 @@ class UsaState(StrEnum):
     """Any state other than Oregon, or an unrecognized state input."""
 
     @classmethod
-    def from_maybe_str(cls, s: Optional[str] = None) -> "UsaState":
+    def from_maybe_str(cls, s: Optional[str] = None) -> UsaState:
         """Parse a state string to a UsaState enum value.
 
         Args:

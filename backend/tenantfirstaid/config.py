@@ -92,7 +92,7 @@ class _AppConfig:
                 f"[{DATASTORE_PREFIX}LAWS] environment variable is not set."
             )
 
-    def load_credentials(self) -> "Credentials | service_account.Credentials":
+    def load_credentials(self) -> Credentials | service_account.Credentials:
         """Load the credentials this configuration's identity names.
 
         Delegates to the ``GcpEnvironment`` read in ``__init__`` rather than
