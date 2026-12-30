@@ -330,7 +330,7 @@ Before running commands on the server, use available signals to identify the aff
 
 1. **Check the GitHub Actions deploy log first.** Open the [Actions tab](https://github.com/codeforpdx/tenantfirstaid/actions) and look at the most recent deploy run. A failed step there means the issue is in the deploy pipeline, not the running application.
 
-2. **Check DataDog** (if you have access). The backend ships structured logs with trace injection enabled (`DD_LOGS_INJECTION=true`). Filter by `service:tenant-first-aid` and by `env:prod` or `env:staging`. Look for:
+2. **Check DataDog** (if you have access). The backend ships JSON logs, and lines written while a request is traced carry its trace ID. Filter by `service:tenant-first-aid` and by `env:prod` or `env:staging`. Look for:
    - HTTP 5xx errors → likely Gunicorn / Flask issue
    - Timeout patterns → check Gunicorn worker count or GCP API latency
    - Crash loops (repeated startup logs) → missing or malformed env vars
@@ -559,10 +559,17 @@ The Gunicorn service on each server is instrumented with DataDog for log collect
 |----------|-------|---------|
 | `DD_SERVICE` | `tenant-first-aid` | Service identifier in DataDog |
 | `DD_ENV` | `prod` or `staging` | Environment tag. The deploy workflows write it to `/etc/tenantfirstaid/env`, which overrides the unit file's `prod` |
-| `DD_LOGS_INJECTION` | `true` | Injects trace IDs into log lines |
+| `DD_LOGS_INJECTION` | `true` | Adds trace IDs to log records |
 | `DD_LOGS_ENABLED` | `true` | Enables log forwarding to DataDog |
 
 Tracing comes from the `ddtrace` package, which the backend depends on, so its version is set by [`backend/uv.lock`](backend/uv.lock) and updates with each deploy. It loads when `ENV` is set to anything other than `dev` (see [`backend/tenantfirstaid/__init__.py`](backend/tenantfirstaid/__init__.py)).
+
+#### Log format
+
+On a server with `DD_ENV` set, [`backend/gunicorn.conf.py`](backend/gunicorn.conf.py) writes each Gunicorn and application log line as one JSON object. Datadog reads the `env` tag and the trace and span IDs from its `dd` field, and a traceback stays in the same entry as its message. `journalctl` shows the same JSON.
+
+- Only lines written during a traced request have trace IDs. Gunicorn's access log is written outside the request, so it has none.
+- Messages that `ddtrace` prints through its own handler, and anything written with `print`, stay plain text with no `env` tag.
 
 #### Tracing and privacy
 
