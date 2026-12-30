@@ -237,6 +237,14 @@ anything and promote artifacts but cannot delete directly. Routine collection is
 the reaper, a scheduled job that is not built yet and will bring its own role. Until then,
 `tfaCorpusJanitor` is the only role here that can delete.
 
+**Why a power user can create and promote but not delete.** The two mistakes do not cost
+the same. An unwanted artifact costs storage until it is collected, and promoting the wrong
+one only makes it live longer. A deletion can take down the corpus an environment is
+serving, and IAM cannot tell that corpus from a scratch one. It is also hard to undo:
+datastores and apps have no soft delete. Leaving out `storage.objects.delete` has a second
+effect: an upload into an artifact that already has objects fails rather than replacing
+them, so a corpus is built fresh and not changed in place.
+
 **That line is narrower than it sounds.** `tfaPowerUser` and
 `tfaCorpusJanitor` both hold `storage.buckets.update` at project scope, which can add a
 bucket lifecycle rule that deletes its objects immediately — functionally equivalent to
