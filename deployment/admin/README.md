@@ -1,6 +1,7 @@
 # `deployment/admin/`
 
-The IAM configuration: three custom roles. Who holds them is assigned outside OpenTofu. Applied rarely, by a project admin, and separately from
+The IAM configuration: four custom roles, the reaper's service account and its bindings.
+Which people hold the roles is assigned outside OpenTofu. Applied rarely, by a project admin, and separately from
 everything else in `deployment/`.
 
 This file explains *why* it is separate, because the separation is load-bearing in three
@@ -14,7 +15,7 @@ different directions and none of them is obvious from the `.tf` files alone.
 |---|---|---|
 | **Capability** | what a role *can do* — `roles.tf` | — |
 | **Roster** | — | who *holds* a role — the project IAM policy |
-| **Privilege to apply** | this module, needing `setIamPolicy` | later modules such as `envs/` — needing none |
+| **Privilege to apply** | this module, needing `setIamPolicy` | `reaper/`, `envs/` — needing none |
 
 Each row is a deliberate cut. Read on for why each one is where it is.
 
@@ -31,7 +32,7 @@ denied) while a read-only user who only needed to query a datastore may have hel
 
 `roles.tf` fixes that half. Every permission in it was derived by running the tooling and
 reading the 403, not guessed, and the comments record which run demanded which permission.
-That is what makes the create/delete split real rather than aspirational:
+That is what makes the power-user/reaper split real rather than aspirational:
 `tfaPowerUser` genuinely cannot delete a corpus, because the permission is absent
 from the role rather than merely absent from the documentation.
 
@@ -139,7 +140,8 @@ for `corpus-janitor`. It needs `resourcemanager.projects.setIamPolicy`, which a
 **It binds a role to an identity that already exists; it never creates one.** There is no
 such thing as creating a user in GCP — a Google account is made by the person at
 accounts.google.com and merely *referenced* by an IAM policy. The same is true of a group,
-which must already exist at groups.google.com. Nothing here creates an identity.
+which must already exist at groups.google.com. The only identity anything here creates is
+the reaper's service account, in `service_accounts.tf`.
 
 That has a failure mode worth knowing: **a typo binds nobody and reports success.** GCP
 does not verify that an address corresponds to a real account, and the task validates only
@@ -158,7 +160,8 @@ Until that passes, treat the grant as unverified.
 
 ## 2. Additive bindings, or hand assignment and IaC cannot coexist
 
-This module has no IAM bindings. Any added to it must use `google_project_iam_member` —
+The only IAM bindings in this module are the reaper's, in `bindings.tf`. They, and any added
+later, must use `google_project_iam_member` —
 never `_binding`, never `_policy`.
 
 All three resources exist and look interchangeable:
@@ -194,32 +197,43 @@ capability managed as code, roster managed live, neither fighting the other.
 
 ## 3. Applying this module is admin-equivalent, so nothing else may need it
 
-Applying `admin/` needs `iam.roles.create` and `resourcemanager.projects.setIamPolicy`
-together. The second is the significant one: **anyone who can set the project IAM policy
-can grant themselves anything**, so "may apply the IAM config" is admin-equivalent in blast
-radius even though neither role is literally Owner.
+Applying `admin/` needs `iam.roles.create`, `iam.serviceAccounts.create` and
+`resourcemanager.projects.setIamPolicy` together. The third is the significant one:
+**anyone who can set the project IAM policy can grant themselves anything**, so "may apply
+the IAM config" is admin-equivalent in blast radius even though none of the three roles is
+literally Owner.
 
 Verified against the IAM API rather than the documentation:
 
-| Role | `iam.roles.create` | `projects.setIamPolicy` |
-|---|---|---|
-| `roles/resourcemanager.projectIamAdmin` | no | **yes** |
-| `roles/resourcemanager.organizationAdmin` | no | **yes** |
-| `roles/iam.roleAdmin` | **yes** | no |
+| Role | `iam.roles.create` | `iam.serviceAccounts.create` | `projects.setIamPolicy` |
+|---|---|---|---|
+| `roles/resourcemanager.projectIamAdmin` | no | no | **yes** |
+| `roles/resourcemanager.organizationAdmin` | no | no | **yes** |
+| `roles/iam.roleAdmin` | **yes** | no | no |
+| `roles/iam.serviceAccountAdmin` | no | **yes** | no |
 
-No single predefined role short of Owner holds both, so a `projectIamAdmin` holder fails on
-the first `google_project_iam_custom_role` having created nothing.
+No single predefined role short of Owner holds all three, so a `projectIamAdmin` holder
+fails on the first `google_project_iam_custom_role` having created nothing.
 `mise run //deployment:apply-admin --elevate` closes that gap by granting the missing
 roles for the length of the apply and dropping them afterwards — see the root
 [README](../README.md) for what that does and why it is not a loophole.
 
 **The consequence for everything else in `deployment/` is the point of this separation.**
 Because every `setIamPolicy` call in the project lives in this one rarely-applied module,
-applying later modules such as `envs/<name>/` needs no privilege *this* module grants. So a
+applying `reaper/` and later `envs/<name>/` needs no privilege *this* module grants: they
+take the reaper's service-account email as an input rather than creating it. So a
 compromised power user laptop, or a bad plan in an operational module, cannot escalate
 privileges — the worst it can do is break the environment it already governs. That is
-narrower than "needs no privileges at all": a power user applying such a module still needs
-its own deploy-time permissions.
+narrower than "needs no privileges at all": a power user applying `reaper/` still needs
+whatever Cloud Functions, Eventarc, Pub/Sub and Cloud Scheduler deploy-time permissions
+that module requires, none of which are modeled as a role here yet, because nobody has
+run that apply and read the 403s.
+
+That is why the reaper's Eventarc and Cloud Run bindings are *here* rather than next to
+the function they serve. They are platform wiring rather than a persona, and they would be
+more natural in `reaper/` — but putting them there would mean a power user applying the
+reaper needs `setIamPolicy`, which would forfeit the property above for the sake of tidier
+file placement.
 
 ---
 
@@ -230,8 +244,9 @@ its own deploy-time permissions.
 | `tfaReadOnly` | anyone running the app or an evaluation locally | query datastores and call the model — read only |
 | `tfaPowerUser` | whoever provisions scratch artifacts | create buckets/datastores/apps, upload; promote *(planned)* |
 | `tfaCorpusJanitor` | granted for one task, then removed; lapses after a day by default | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
+| `tfaReaper` | the reaper's service account, no humans | *(not layered)* delete buckets, datastores and apps |
 
-**The three roles are layers, not bundles.** `tfaReadOnly` is the base every
+**The three human roles are layers, not bundles.** `tfaReadOnly` is the base every
 person holds; the other two carry only what they add on top of it. A power user holds two
 roles, and reads the corpus through the read-only one. IAM allow policies are additive,
 so the effective set is the union, and `mise run //deployment:grant` binds the whole stack
@@ -247,6 +262,9 @@ who was also granted a higher layer — it leaves that layer bound. Fully offboa
 takes one revoke per layer they hold, highest first (see the root
 [README](../README.md#3-nothing-role-assignment-stays-manual-on-purpose)).
 
+`tfaReaper` is the exception and is complete on its own. It belongs to a service account
+holding nothing else, and it must not inherit permissions shaped for people.
+
 **The roles follow the scripts, so the corpus can be managed without the Google Cloud
 console.** Building a corpus is scripted: `upload-to-gcs`, `create-datastore-gcs` and
 `create-app-gcs` in `backend/`. Each run takes its documents from a clone of this
@@ -255,9 +273,10 @@ repository and repeats the same steps, which clicking through the console does n
 promoting and collecting artifacts have no script yet.
 
 **The split is drawn at destruction, not at convenience.** A power user can create
-anything, and promote artifacts once that is built, but cannot delete directly. Routine collection is left to
-the reaper, a scheduled job that is not built yet and will bring its own role. Until then,
-`tfaCorpusJanitor` is the only role here that can delete.
+anything, and promote artifacts once that is built, but cannot delete directly — no role here grants
+`storage.objects.delete` or `storage.buckets.delete` to a human. So the only identity that
+can routinely remove a live corpus is a scheduled job whose behaviour is in this repository
+and gated by the reference veto. That is worth more than the convenience of a single role.
 
 **Why a power user can create but not delete.** The two mistakes do not cost
 the same. An unwanted artifact costs storage until it is collected, and the planned
@@ -267,8 +286,8 @@ datastores and apps have no soft delete. Leaving out `storage.objects.delete` ha
 effect: an upload into an artifact that already has objects fails rather than replacing
 them, so a corpus is built fresh and not changed in place.
 
-**That line is narrower than it sounds.** `tfaPowerUser` and
-`tfaCorpusJanitor` both hold `storage.buckets.update` at project scope, which can add a
+**That line is narrower than it sounds.** `tfaPowerUser`, `tfaReaper` and
+`tfaCorpusJanitor` all hold `storage.buckets.update` at project scope, which can add a
 bucket lifecycle rule that deletes its objects immediately — functionally equivalent to
 the delete permission each role deliberately withholds, and not limited to the corpus
 buckets any of them is meant to touch (`tfaPowerUser`'s `storage.objects.get` has
@@ -279,8 +298,8 @@ convention this project does not have, and would in any case gate the `discovery
 calls too, since their resource names never look like a GCS bucket path.
 
 The OpenTofu state bucket is closed anyway, by inverting the shape: every binding of these
-two roles carries a condition that *excludes* that one named bucket rather than
-*allowing* a class of them (see the comment above `exclude_state_bucket` in
+three roles carries a condition that *excludes* that one named bucket rather than
+*allowing* a class of them (see the `locals` block in `bindings.tf`, mirrored in
 `deployment/mise.toml`'s `grant` task). An exclude condition evaluates true — permission
 granted — for anything that is not literally that bucket, including every
 `discoveryengine.*` call, so it narrows storage access without the positive form's risk of
@@ -318,9 +337,13 @@ committed anywhere in this repository yet, so there is nothing yet to name in an
 condition for it either. See the matching comments in `roles.tf` for where that stands
 per role, and revisit once the environment-pointer files land.
 
-`tfaCorpusJanitor` is consequently **the most dangerous role in the project.** It can delete a
-corpus an environment is serving, and nothing in IAM stops it. Most manual deletions are
-evidence of a gap elsewhere; fix that rather than granting this.
+`tfaCorpusJanitor` is consequently **the most dangerous role in the project — more dangerous
+than the reaper's.** That inverts the usual assumption and is worth stating plainly: the
+reaper cannot delete a referenced artifact, because the veto is in its code and the code is
+reviewed. A human with the same permissions has no such constraint. Prefer fixing the
+reaper to granting this; most manual deletions are evidence of a gap in its predicate.
+
+`tfaReaper` is deliberately absent from the `grant` task. It belongs to a service account.
 
 ---
 
@@ -367,11 +390,12 @@ people, and GitHub's OIDC issues them only to Actions workflows.
 
 | File | What it holds |
 |---|---|
-| `roles.tf` | the three custom roles, with the audit evidence for each permission in comments |
-| `service_accounts.tf` | a note on the hand-made accounts still to import |
-| `removed.tf` | the reaper's resources, forgotten by OpenTofu but left in the project |
+| `roles.tf` | the four custom roles, with the audit evidence for each permission in comments |
+| `bindings.tf` | the reaper's bindings |
+| `service_accounts.tf` | the reaper's identity |
+| `imports.tf` | brings the already-applied reaper resources back into state |
 | `variables.tf` | the one input, `project_id`, which has a default |
-| `outputs.tf` | the role IDs |
+| `outputs.tf` | the reaper's email and the role IDs, consumed by other modules |
 | `versions.tf` | provider pins and the GCS backend |
 
 `prevent_destroy` is set on the roles: a deleted custom role is recoverable for seven days

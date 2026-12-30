@@ -40,7 +40,7 @@ done
 '''
 
 [tasks.apply-admin]
-description = "Apply admin/ (custom roles and bindings), elevating privileges for the duration."
+description = "Apply admin/ (service account, custom roles, bindings), elevating privileges for the duration."
 # gcloud is pinned per-task rather than in the root [tools] table, the same way
 # //:gcloud-login does it: this is a rare admin action, and nobody running `mise install`
 # should pull the full Cloud SDK for it.
@@ -48,7 +48,7 @@ tools = { gcloud = "586.0.0" }
 usage = '''
 flag "--minutes <minutes>" help="Lifetime of the temporary grant. Long enough for a slow apply, short enough that forgetting to revoke is not a standing privilege."
 flag "--plan-only" help="Stop after the plan, without applying it."
-flag "--elevate" help="Grant the roles this module needs for the duration, then drop them. For a projectIamAdmin holder; an Owner already holds everything."
+flag "--elevate" help="Grant the three roles this module needs for the duration, then drop them. For a projectIamAdmin holder; an Owner already holds everything."
 '''
 run = '''
 set -eu
@@ -69,15 +69,15 @@ CLOUDSDK_AUTH_ACCESS_TOKEN="$(gcloud auth application-default print-access-token
 }
 export CLOUDSDK_AUTH_ACCESS_TOKEN
 
-# Applying this module needs iam.roles.create and resourcemanager.projects.setIamPolicy
-# at once, and no single predefined role short of Owner holds both -- see README.md,
-# "Bootstrap: the parts a human does once". A projectIamAdmin or organizationAdmin holder
-# can still apply it, because setIamPolicy is the permission that grants permissions: bind
-# the missing roles, apply, unbind.
+# Applying this module needs iam.roles.create, iam.serviceAccounts.create and
+# resourcemanager.projects.setIamPolicy at once, and no single predefined role short of
+# Owner holds all three -- see README.md, "Bootstrap: the parts a human does once". A
+# projectIamAdmin or organizationAdmin holder can still apply it, because setIamPolicy is
+# the permission that grants permissions: bind the missing roles, apply, unbind.
 #
-# There is a second, less obvious one. `tofu init` reads the GCS backend before any of the
+# There is a third, less obvious one. `tofu init` reads the GCS backend before any of the
 # above matters, and reading it needs storage.buckets.get, which is in no IAM-admin role
-# and in none of the three roles this project defines -- so a projectIamAdmin holder who
+# and in none of the four roles this project defines -- so a projectIamAdmin holder who
 # elevated only for IAM would fail on the very first command. It is granted through
 # roles/storage.admin, because roles/storage.editor carries neither buckets.get nor
 # buckets.update and roles/storage.legacyBucketOwner cannot be bound at project level at
@@ -179,10 +179,6 @@ print((datetime.datetime.now(datetime.timezone.utc)
   # Each role is skipped only if this exact role is already bound to the caller, in any
   # condition; otherwise it is granted. A caller who already holds it is never registered
   # for revoke, so the exit trap cannot strip access they came in with.
-  # serviceAccountAdmin is here because the state still lists the reaper's service
-  # account until admin/removed.tf has been applied, and planning has to read it.
-  # TODO: drop it once that apply has happened, unless this module manages a service
-  # account again.
   time_bound="request.time < timestamp(\"$expiry\")"
   for role in roles/iam.roleAdmin roles/iam.serviceAccountAdmin roles/storage.admin; do
     if role_bound "$role"; then
@@ -232,7 +228,7 @@ print((datetime.datetime.now(datetime.timezone.utc)
         "https://cloudresourcemanager.googleapis.com/v1/projects/$project:testIamPermissions" \
         -H "Authorization: Bearer $CLOUDSDK_AUTH_ACCESS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d '{"permissions":["iam.roles.create","iam.serviceAccounts.get"]}') || {
+        -d '{"permissions":["iam.roles.create","iam.serviceAccounts.create"]}') || {
         echo "could not reach the Cloud Resource Manager API to check propagation." >&2
         return 1
       }
@@ -264,7 +260,7 @@ print((datetime.datetime.now(datetime.timezone.utc)
           roles/iam.roleAdmin)
             case " $perms " in *" iam.roles.create "*) ;; *) return 1 ;; esac ;;
           roles/iam.serviceAccountAdmin)
-            case " $perms " in *" iam.serviceAccounts.get "*) ;; *) return 1 ;; esac ;;
+            case " $perms " in *" iam.serviceAccounts.create "*) ;; *) return 1 ;; esac ;;
           *)
             return 1 ;;
         esac
@@ -323,8 +319,8 @@ set -eu
 # an Admin Activity write, always on and undisableable, so every grant and revoke here is
 # permanently logged with who did it. A tfvars file would be a worse record.
 project="tenantfirstaid"
-# Must match state_bucket in the apply-admin task above and the bucket in
-# admin/versions.tf. The copies are kept by hand: OpenTofu cannot read its own backend
+# Must match state_bucket in the apply-admin task above, the bucket in admin/versions.tf
+# and the local in admin/bindings.tf. The copies are kept by hand: OpenTofu cannot read its own backend
 # config as a value, and the name is not a credential, so the risk is drift.
 #
 # tfaPowerUser and tfaCorpusJanitor mix storage.* with discoveryengine.* permissions, so
@@ -371,6 +367,9 @@ case "${usage_role}" in
   read-only)         role_ids="tfaReadOnly" ;;
   power-user)        role_ids="tfaReadOnly tfaPowerUser" ;;
   corpus-janitor)    role_ids="tfaReadOnly tfaCorpusJanitor" ;;
+  # tfaReaper is absent on purpose: it belongs to the reaper's service account, which
+  # admin/ creates and binds. A human holding it could delete a live corpus with none of
+  # the reference veto that makes the reaper safe.
   *)
     echo "unknown --role '${usage_role}'. Use read-only, power-user or corpus-janitor." >&2
     exit 1 ;;
@@ -477,12 +476,13 @@ if [ -n "${usage_dry_run:-}" ]; then
 fi
 
 # corpus-janitor is the one role that can destroy a corpus a deployed environment is
-# serving, and nothing in IAM stops its holder doing so. Granting it should take a
+# serving -- more dangerous than the reaper's, because the reference veto lives in the
+# reaper's reviewed code and a human has no such constraint. Granting it should take a
 # deliberate keystroke.
 if [ "$named_role_id" = "tfaCorpusJanitor" ] && [ -z "${usage_revoke:-}" ]; then
   echo ""
   echo "tfaCorpusJanitor can permanently delete the corpus production is serving."
-  echo "Grant it for a task and revoke it afterwards; it lapses after a day unless --expires says otherwise. Type 'grant' to continue:"
+  echo "Prefer fixing the reaper to granting this; it lapses after a day unless --expires says otherwise. Type 'grant' to continue:"
   # Not plain `read -r confirm`: mise does not connect a task's stdin to the terminal
   # unless the task is `raw = true`, which this one is not (raw disables the concurrent,
   # prefixed output every other task in this file relies on). Without a real stdin, read

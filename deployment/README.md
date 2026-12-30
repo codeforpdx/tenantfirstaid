@@ -12,7 +12,7 @@ under this directory affect what runs in production and staging.
 
 | Path | Holds | Applied by |
 |------|-------|------------|
-| [`admin/`](admin/README.md) | The three custom roles and their bindings — see its README for why capability is code and roster is not | `mise run //deployment:apply-admin`, by an Owner or `projectIamAdmin` holder — see [Bootstrap](#2-the-iam-configuration) |
+| [`admin/`](admin/README.md) | Service account, the four custom roles, and their bindings — see its README for why capability is code and roster is not | `mise run //deployment:apply-admin`, by an Owner or `projectIamAdmin` holder — see [Bootstrap](#2-the-iam-configuration) |
 
 `admin/` also holds [`billing-quota.md`](admin/billing-quota.md), a placeholder note on why
 there is no project spend cap, what the provider offers instead, and which quota dimensions
@@ -52,8 +52,8 @@ something work. Publishing the minimum is what makes least privilege achievable.
 What is deliberately *not* here: service-account emails, key material, and project
 numbers.
 
-The reaper is not built yet. Its role and service account arrive with it; the list is
-split by tool so that the role can be granted those permissions and nothing else.
+When the reaper is deployed, these become its service account's role. Granting it
+the delete permissions and nothing else is the reason the list is split by tool.
 
 
 ## Bootstrap: the parts a human does once
@@ -87,23 +87,25 @@ flags is both safer and simpler.
 
 ### 2. The IAM configuration
 
-`deployment/admin/` defines the three custom roles and their bindings. Applying it needs
-project-level `resourcemanager.projects.setIamPolicy` plus `iam.roles.create` — privileges
-a power user does not have and should not need for routine work.
+`deployment/admin/` defines the service account, the four custom roles and the reaper's
+bindings. Applying it needs project-level `resourcemanager.projects.setIamPolicy`, plus
+`iam.roles.create` and `iam.serviceAccounts.create` — privileges a power user does not have
+and should not need for routine work.
 
 **Who can apply it: a project Owner.** No single other predefined role is sufficient,
-which is easy to get wrong — the two permissions live in different roles, and neither role
-contains the other:
+which is easy to get wrong — the three permissions live in three different roles, and none
+of those roles contains the other two:
 
-| | `iam.roles.create` | `projects.setIamPolicy` |
-|---|---|---|
-| `roles/resourcemanager.projectIamAdmin` | no | **yes** |
-| `roles/resourcemanager.organizationAdmin` (org-level, inherits down) | no | **yes** |
-| `roles/iam.roleAdmin` | **yes** | no |
+| | `iam.roles.create` | `iam.serviceAccounts.create` | `projects.setIamPolicy` |
+|---|---|---|---|
+| `roles/resourcemanager.projectIamAdmin` | no | no | **yes** |
+| `roles/resourcemanager.organizationAdmin` (org-level, inherits down) | no | no | **yes** |
+| `roles/iam.roleAdmin` | **yes** | no | no |
+| `roles/iam.serviceAccountAdmin` | no | **yes** | no |
 
 So an apply by a `projectIamAdmin` holder fails on the first `google_project_iam_custom_role`,
-having created nothing. The alternative to Owner is holding both `iam.roleAdmin` and
-`projectIamAdmin` (or `organizationAdmin`) together.
+having created nothing. The alternative to Owner is holding all three of `iam.roleAdmin`,
+`iam.serviceAccountAdmin` and `projectIamAdmin` (or `organizationAdmin`) together.
 
 **A `projectIamAdmin` holder can nonetheless apply it, by granting themselves the roles
 they are missing for the length of the apply:**
@@ -119,11 +121,9 @@ legible rather than a console click that stays granted:
   even if the revoke never runs — a closed laptop or a Ctrl-C mid-apply cannot leave a
   standing `roleAdmin` grant behind.
 * **Narrow.** Only `iam.roleAdmin`, `iam.serviceAccountAdmin` and `storage.admin`, only for
-  roles the caller does not already hold, and never Owner. `iam.serviceAccountAdmin` is
-  there only until [`admin/removed.tf`](admin/removed.tf) has been applied, because the
-  plan has to read the reaper's service account. `storage.admin` is there because
-  `tofu init` reads the state bucket and `storage.buckets.get` is not in `iam.roleAdmin`
-  — nor in any of the three roles this project defines. It is also the one grant broad
+  roles the caller does not already hold, and never Owner. The third is there because
+  `tofu init` reads the state bucket and `storage.buckets.get` is in none of the other two
+  — nor in any of the four roles this project defines. It is also the one grant broad
   enough to matter if it outlived its window, so it is narrowed by *resource* as well as by
   time: its condition pins it to `projects/_/buckets/tenantfirstaid-tofu-state` and the
   objects under it, so it cannot touch a corpus bucket even while live. The two narrower
@@ -154,11 +154,12 @@ and `projectIamAdmin` in particular sounds sufficient for this module and is not
 > table above exists — but the identities holding human roles are personal addresses. Name
 > the role and the channel; let `gcloud projects get-iam-policy` answer who, to whoever is
 > entitled to ask. Service-account addresses are a different thing: they are project-owned,
-> not personal — see
+> not personal, and already appear elsewhere in this repository (`admin/service_accounts.tf`
+> commits the reaper's `account_id` outright) — see
 > [Service accounts in this project](#service-accounts-in-this-project) below.
 
-Everything else — later modules such as `envs/<name>/` — is meant to be applied by a power
-user, taking any identity it needs as an input rather than creating it. That split is a
+Everything else — `reaper/`, and later `envs/<name>/` — is applied by a power user, taking
+the reaper's service-account email as an input rather than creating it. That split is a
 security property, not a convenience: if routine applies never need `setIamPolicy`, then a
 compromised laptop or a bad plan cannot escalate privileges — the worst it can do is break
 the environment it already governs.
@@ -166,7 +167,8 @@ the environment it already governs.
 ### 3. Nothing. Role assignment stays manual, on purpose
 
 There is no third bootstrap step. `deployment/admin/` applies from `project_id` alone,
-creating the three custom roles — three resources, none of them naming a person.
+creating the four custom roles, the reaper's service account and the reaper's bindings —
+eight resources, none of them naming a person.
 
 **Human roles are assigned by hand by the project admin, exactly as they always have
 been.** The only change is which role gets named: a custom one from `roles.tf` instead of
@@ -208,7 +210,7 @@ No personal address is ever an input to the OpenTofu configuration, and
 `terraform.tfvars` is gitignored and must stay so: this repository is public.
 
 **Why the roster is not managed by OpenTofu**, why `google_project_iam_member` is the only
-safe resource here, why applying this module is admin-equivalent while applying later modules
+safe resource here, why applying this module is admin-equivalent while applying `reaper/`
 is not, and what Google Groups would change — all in
 [`admin/README.md`](admin/README.md), which is the place that architecture is written down.
 
@@ -222,14 +224,16 @@ for the permission table above.
 
 ## Service accounts in this project
 
-`deployment/admin/` creates no service account yet. The project already has some: the IAM
-console (`IAM > Allow > View by principals`, filtered to `Type: Service account`) listed
-these, as of 2026-09-29. They are safe to publish here: a service-account address is
-project-owned, not personal, unlike the human addresses the
+`deployment/admin/` creates one service account — see
+[Bootstrap: the IAM configuration](#2-the-iam-configuration). It is not the only one in the
+project. The IAM console (`IAM > Allow > View by principals`, filtered to
+`Type: Service account`) lists four, as of 2026-09-29. These are safe to publish here: a
+service-account address is project-owned, not personal, unlike the human addresses the
 [no-personal-addresses rule](#2-the-iam-configuration) above is protecting.
 
 | Account | Managed by Tofu? | Purpose |
 |---|---|---|
+| `tfa-corpus-reaper@tenantfirstaid.iam.gserviceaccount.com` | yes — `admin/service_accounts.tf` | Runs the scheduled reaper. |
 | `tenantfirstaid@tenantfirstaid.iam.gserviceaccount.com` | no | Likely the identity behind the `GOOGLE_SERVICE_ACCOUNT_CREDENTIALS` secret used by `pr-check.yml`, `deploy.production.yml` and `deploy.staging.yml` — unconfirmed. Whoever holds that secret should check its `client_email` against this account before relying on the guess. |
 | `langsmith-deployment@tenantfirstaid.iam.gserviceaccount.com` | no | Not this repo's CI/CD, despite the name. Its own IAM description says "for use in CodePDX Plus/TenantFirstAid (LangSmith Org/Workspace) deployment" — LangSmith's own hosted deployment product. |
 | The default Compute Engine service account | no, and shouldn't be | Auto-created by GCP, which owns its lifecycle, so it is not imported into Tofu. |
