@@ -455,13 +455,11 @@ def test_extract_rubric_strips_surrounding_whitespace():
 
 def test_local_or_remote_jsonl_returns_path():
     result = local_or_remote("my-dataset.jsonl")
-    assert isinstance(result, Path)
     assert result == Path("my-dataset.jsonl")
 
 
 def test_local_or_remote_name_returns_str():
     result = local_or_remote("my-remote-dataset")
-    assert isinstance(result, str)
     assert result == "my-remote-dataset"
 
 

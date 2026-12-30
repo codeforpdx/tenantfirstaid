@@ -13,9 +13,9 @@ from langsmith import Client, evaluate
 from evaluate import tracing
 from evaluate.eval_history import write_run_entry
 from evaluate.langsmith_evaluators import (
+    EVALUATOR_MODEL_NAME,
     # citation_accuracy_evaluator,
     # citation_format_evaluator,
-    # completeness_evaluator,
     legal_correctness_evaluator,
     # performance_evaluator,
     tone_evaluator,
@@ -122,6 +122,16 @@ def _df_to_scenario_results(
     return scenarios
 
 
+def _count_missing_scores(df: Any) -> Dict[str, int]:
+    """Return how many answers each judge failed to score, leaving out zeros."""
+    counts = {
+        column.removeprefix("feedback."): int(df[column].isna().sum())
+        for column in df.columns
+        if column.startswith("feedback.")
+    }
+    return {name: count for name, count in counts.items() if count}
+
+
 # TODO: https://docs.langchain.com/langsmith/multi-turn-simulation
 def run_evaluation(
     dataset_name="tenant-legal-qa-scenarios",
@@ -138,6 +148,10 @@ def run_evaluation(
 
     Returns:
         Evaluation results object
+
+    Raises:
+        RuntimeError: After reporting the results, if a judge left an answer
+            without a score.
     """
     ls_client = Client(api_key=tracing.LangsmithConfig.from_env().api_key)
 
@@ -153,7 +167,6 @@ def run_evaluation(
     ] = [
         # citation_accuracy_evaluator(),
         legal_correctness_evaluator(),
-        # completeness_evaluator,
         tone_evaluator(),
         # citation_format_evaluator,
         # tool_usage_evaluator,
@@ -178,6 +191,7 @@ def run_evaluation(
             "LLM thinking level": thinking.get("thinking_level"),
             "LLM thinking budget": thinking.get("thinking_budget"),
             "RAG Data Stores": SINGLETON.VERTEX_AI_DATASTORES,
+            "Judge model name": EVALUATOR_MODEL_NAME,
         },
         max_concurrency=max_concurrency,
     )
@@ -211,6 +225,19 @@ def run_evaluation(
         dataset_version=dataset_version,
         num_repetitions=num_repetitions,
     )
+
+    # Fail last, so that the scores that do exist are still shown and saved.
+    if not score_cols:
+        raise RuntimeError("No answer got a score. See the errors logged above.")
+    if missing := _count_missing_scores(df):
+        listed = ", ".join(
+            f"{name} for {count} of {len(df)} answers"
+            for name, count in missing.items()
+        )
+        raise RuntimeError(
+            f"Scores are missing: {listed}. The averages leave them out. "
+            "See the errors logged above."
+        )
 
     return results
 

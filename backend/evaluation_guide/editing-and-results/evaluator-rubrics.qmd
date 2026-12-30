@@ -4,8 +4,10 @@ title: "Evaluator Rubrics"
 
 # Editing evaluator rubrics
 
-LLM-as-judge evaluators (legal correctness, tone, citation accuracy) use scoring
-rubrics stored as markdown files in `evaluators/`:
+The evaluators use scoring rubrics stored as markdown files in `evaluators/`. Legal
+correctness works differently from the command line: it
+[checks each key fact](#how-legal-correctness-is-scored). Its rubric file is still used
+by the [bound evaluator](../legal-contributor/bound-evaluators.qmd) in the LangSmith UI.
 
 ```
 evaluators/
@@ -23,6 +25,68 @@ also experiment with rubric wording in the LangSmith UI by binding an LLM-as-jud
 evaluator to your dataset — when you find wording you like, copy it back into the
 `.md` file and commit so everyone shares the same criteria (see
 [Bound Evaluators](../legal-contributor/bound-evaluators.qmd)).
+
+## How legal correctness is scored
+
+The command-line evaluator compares the answer with the example's `facts` and its
+reference answer. The score is the **lowest** component, so one strong part cannot
+hide a weak one:
+
+| Component | 1.0 | 0.5 | 0.0 |
+|---|---|---|---|
+| **Facts** | every fact is stated | a fact is left out | a fact is contradicted |
+| **Fidelity** to the reference answer | 75% or more | below 75% | never |
+| **Conflict** with the reference answer | no | never | yes |
+
+- A conflict is a statement about the law that can't be right if the reference answer is,
+  such as a different number, deadline or amount. Leaving something out is not a conflict.
+  An error in the reference answer can therefore give a correct reply 0.0.
+- An empty reply, or one that is nonsense (random characters, meaningless words, or text
+  unrelated to the question), scores 0.0 whatever the other checks say.
+- Only facts that state a law are checked: those citing `ORS`, `PCC`, `EC` or `OAR`, or
+  starting with "Oregon", "Portland" or "Eugene". Facts about the tenant are skipped.
+- A fact that cites `PCC` or starts with "Portland" counts only when the example's city is
+  Portland, and one that cites `EC` or starts with "Eugene" only when it is Eugene. With
+  no city, only state law counts.
+- The judge gets two requests per answer. One holds the answer, with the nonsense question
+  and a question about each fact. The other adds the reference answer, for fidelity and
+  conflict. They stay apart because seeing the reference answer changes the fact verdicts.
+- The feedback comment lists the verdict for each fact, so it shows what to fix. It also
+  gives the judge's probability for that verdict. A low one, such as 0.36, is a close call:
+  the wording of the fact or the answer may be unclear.
+
+To change a legal correctness score, edit the example's facts or reference answer. If
+a good answer scores 0.0, first check the contradicted fact, or the reference answer if the
+comment reports a conflict with it.
+
+## How tone is scored
+
+`tone.md` has one `##` section per question, such as hedging or jargon. The judge picks
+one option for each question, and the tone score is the **lowest** result. The feedback
+comment lists every question, so it shows what to fix. An empty reply scores 0.0.
+
+To change a tone score, edit `tone.md`. Each section needs the question, then two or
+more options in this format:
+
+```
+## Hedging
+
+Does the response hedge on settled law?
+
+- None (1.0): It states settled law directly.
+- Some (0.5): It hedges on settled law at least once.
+- Pervasive (0.0): It hedges so much that the tenant can't tell what their rights are.
+```
+
+- You can add, remove or reword sections without changing any Python code.
+- Examples of what counts, and what doesn't, make the judge more accurate.
+- Keep the list short. One wrong flag lowers the whole score, so every extra question
+  adds a chance of a false alarm.
+- Each score must be 1.0, 0.5 or 0.0. Any other value stops the run with an error.
+- Keep the option names. Renaming them can change the scores.
+- A question whose options are `Yes` and `No` is asked as a yes-or-no question. The judge
+  reads only the question text, not the descriptions after `Yes` and `No`, so put
+  everything it needs in the question.
 
 ## Testing rubric changes without re-running the agent
 

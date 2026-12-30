@@ -86,6 +86,33 @@ All environment configuration is read once, at import time, through
 `google_models.py`. See [Configuration & Logging](06-configuration.qmd) for the
 full list of variables and how loading and logging are set up.
 
+## Evaluation judge
+
+The LLM-as-judge evaluators in `evaluate/langsmith_evaluators.py` use a decision model,
+`gemini-decision-2`. It picks from the options it is given and writes no text. We call
+the Vertex AI Decisions endpoint directly. For how answers are scored and how to edit
+the questions, see the
+[Evaluator Rubrics](../evaluation-guide/editing-and-results/evaluator-rubrics.qmd)
+chapter.
+
+Google's references:
+
+- [Decisions API](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions):
+  the endpoint we call, the question types, limits and best practices.
+- [Decisions API developer guide](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions/developer-guide):
+  request and response examples, safety blocks and errors.
+- [Decisions API in Google AI Studio](https://aistudio.google.com/docs/decisions-api):
+  more detailed advice on writing questions. It describes the Gemini Developer API,
+  which is a different endpoint from ours.
+
+LangChain's references:
+
+- [Decision models](https://docs.langchain.com/oss/python/langchain/decision-models):
+  the question types and how to use the answers. A yes-or-no value near 0.5 means the
+  model is unsure, not that the problem is medium-sized.
+- [Decision model evaluators](https://docs.langchain.com/langsmith/decision-model-evaluator):
+  writing questions for evaluators in the LangSmith UI, which doesn't support Gemini.
+
 ## Where to go next
 
 - [RAG & Document Retrieval](03-rag-and-retrieval.qmd) — how the agent retrieves law.

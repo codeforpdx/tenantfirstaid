@@ -40,8 +40,8 @@ A single test case stored as one line in
 ```json
 {
   "facts": [
-    "ORS 90.322 requires 24 hours written notice before entry for non-emergency inspections",
-    "Landlord must enter at a reasonable time"
+    "ORS 90.322 requires at least 24 hours' actual notice, which may be verbal, before the landlord enters for a non-emergency inspection",
+    "ORS 90.322 allows the landlord to enter only at reasonable times"
   ],
   "reference_conversation": [
     {
@@ -50,7 +50,7 @@ A single test case stored as one line in
     },
     {
       "role": "ai",
-      "content": "Under ORS 90.322, your landlord must give you at least 24 hours written notice before entering for a non-emergency inspection, and must enter at a reasonable time. A verbal notice for 'tomorrow' likely doesn't meet the written notice requirement. You can politely remind your landlord of this requirement in writing. If they enter without proper notice, that may be grounds for a complaint to Oregon's rental housing assistance line."
+      "content": "Only if he told you at least 24 hours before he plans to enter. Under ORS 90.322, your landlord must give you at least 24 hours' actual notice before entering for a non-emergency inspection, and may enter only at reasonable times. The notice doesn't have to be in writing: under ORS 90.150, telling you in person or leaving a message on your answering machine counts. You can refuse by telling your landlord before or at the time of the entry, but you may not unreasonably withhold consent. If your landlord enters unlawfully, ORS 90.322 lets you recover your actual damages, with a minimum of one month's rent, or one week's rent if you rent week to week."
     }
   ]
 }
@@ -89,9 +89,18 @@ The `facts` list is what the legal correctness evaluator checks. Each fact shoul
 
 - a single, specific legal claim (not a vague summary),
 - citable to a specific statute or code section if possible,
-- phrased as a statement of law, not a question.
+- phrased as a statement of law, not a question,
+- true on its own. The judge sees one fact at a time, so put any exception in the same
+  fact,
+- something a complete answer must say. Leaving out any legal fact lowers the score.
 
-**Good:** `"ORS 90.322 requires 24 hours written notice before entry for non-emergency inspections"`
+A fact belongs to a city if it cites `PCC` or `EC` anywhere, or starts with `Portland`
+or `Eugene`. Such a fact is checked only for tenants in that city, so put state law and
+city rules in separate facts. A fact is checked only if it cites `ORS`, `PCC`, `EC` or
+`OAR` with a number, or starts with `Oregon`, `Portland` or `Eugene`. The score's
+feedback comment lists every skipped fact.
+
+**Good:** `"ORS 90.322 requires at least 24 hours' actual notice, which may be verbal, before the landlord enters for a non-emergency inspection"`
 **Weak:** `"Landlord needs notice"`
 
 Aim for 2–4 facts per example. More than 5 usually means you're testing multiple

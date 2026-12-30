@@ -106,11 +106,11 @@ Each example scores 0.0–1.0 per evaluator. Active evaluators:
 
 | Score | Meaning |
 |---|---|
-| 1.0 | Gets the tone right |
-| 0.5 | Too formal, too casual, or inconsistent |
-| 0.0 | Dismissive, condescending, or inappropriate |
+| 1.0 | No tone problems found |
+| 0.5 | At least one question gets its 0.5 option, and none gets 0.0 |
+| 0.0 | At least one question gets its 0.0 option |
 
-Patterns that fail tone: opening with "As a legal expert...", dense jargon, condescending phrasing.
+From the CLI, the judge answers one question per `##` section in `tone.md` (hedging, jargon, casual language, attitude, impersonation), and the lowest result is the score. The feedback comment lists every question.
 
 ### Variance and noise
 
@@ -183,6 +183,10 @@ In Studio, edit the prompt in the **Configuration panel** sidebar, test by chatt
 ## Editing evaluator rubrics
 
 Rubrics live in `evaluate/evaluators/*.md` (e.g. `legal_correctness.md`, `tone.md`). Edit the markdown file and commit. No Python changes needed.
+
+`tone.md` needs one `##` section per question, each with options written as `- None (1.0): ...`.
+
+Exception: from the CLI, `legal correctness` does not use its rubric file (the LangSmith UI evaluator still does). It checks each legal fact in the example plus fidelity to the reference answer, and takes the lowest component. To change those scores, edit the example's facts or reference answer. See `evaluation_guide/editing-and-results/evaluator-rubrics.qmd`.
 
 To test a rubric change without re-running the agent:
 

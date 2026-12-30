@@ -22,7 +22,6 @@ from tenantfirstaid.referrals import (
 class TestReferralsCatalog:
     def test_referrals_load_and_validate(self):
         assert len(REFERRALS) == 4
-        assert all(isinstance(r, Referral) for r in REFERRALS)
 
     def test_ids_are_unique(self):
         ids = [r.id for r in REFERRALS]

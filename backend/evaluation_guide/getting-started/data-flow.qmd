@@ -31,7 +31,7 @@ inputs: {
 outputs: {
   "facts": [
     "Landlord has failed to repair heating for 14 days",
-    "ORS 90.365 allows rent reduction after 7 days notice"
+    "ORS 90.365 lets a tenant recover damages for reduced rental value if the landlord intentionally or negligently fails to supply an essential service, such as heat, after written notice and a reasonable time to fix it"
   ],
   "reference_conversation": [
     { human turn },
