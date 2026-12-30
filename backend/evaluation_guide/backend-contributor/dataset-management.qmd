@@ -14,7 +14,7 @@ to add them locally without Python, see
 
 All dataset operations go through `langsmith_dataset.py`.
 
-## Initial push (first-time or after local edits)
+## Push new examples
 
 ```bash
 uv run langsmith-dataset dataset push \
@@ -22,7 +22,24 @@ uv run langsmith-dataset dataset push \
   tenant-legal-qa-scenarios
 ```
 
-Creates the dataset in LangSmith if it doesn't exist, then uploads all examples.
+Creates the dataset in LangSmith if it doesn't exist, then uploads the examples whose
+`scenario_id` LangSmith doesn't have yet.
+
+::: {.callout-important}
+`dataset push` skips every example that is already in LangSmith, even if you edited it
+locally. Use `example update` for those, as described next.
+:::
+
+## Upload an edit to an existing example
+
+```bash
+# Replace scenario 6 in LangSmith with the version in the local file.
+uv run langsmith-dataset example update tenant-legal-qa-scenarios 6
+```
+
+Run it once per edited example. The dataset is shared by the whole team, so check the
+difference with [`dataset diff`](#check-for-content-drift-between-local-and-remote)
+first: someone may have edited the same example in the browser.
 
 ## Pull after editing in the browser
 

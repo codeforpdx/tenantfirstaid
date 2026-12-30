@@ -41,6 +41,10 @@ uv run run-langsmith-evaluation \
   --num-repetitions 10
 ```
 
+Before generating any answers, the run compares the LangSmith dataset with the local JSONL file and stops if they differ. Ask the user which copy is right before uploading anything, because the dataset is shared. `--allow-dataset-mismatch` runs anyway and records the difference in the experiment's metadata.
+
+The run also compares the law index named by `VERTEX_AI_DATASTORE_LAWS` with the files in `backend/scripts/documents/or/`, and stops if they differ. The usual cause is an old index name in `backend/.env`; the newest table in [issue #276](https://github.com/codeforpdx/tenantfirstaid/issues/276) lists the one in production. `--allow-law-index-mismatch` runs anyway and records the difference.
+
 Results appear in the LangSmith dashboard under your dataset's Experiments tab.
 
 **CI/CD caveat:** PRs from forked repos don't have access to `LANGSMITH_API_KEY`, so evaluations cannot run in CI. Run locally before submitting a PR for any change affecting response quality.
@@ -52,9 +56,12 @@ Results appear in the LangSmith dashboard under your dataset's Experiments tab.
 All commands run from `backend/`. The JSONL file is the source of truth — always commit it after changes.
 
 ```bash
-# Push local file to LangSmith (first-time or after editing locally)
+# Upload new examples to LangSmith (skips scenario_ids that are already there)
 uv run langsmith-dataset dataset push \
   dataset-tenant-legal-qa-examples.jsonl tenant-legal-qa-scenarios
+
+# Upload a local edit to an existing example (one scenario_id at a time)
+uv run langsmith-dataset example update tenant-legal-qa-scenarios 6
 
 # Pull after editing in the browser (overwrites local file)
 uv run langsmith-dataset dataset pull \

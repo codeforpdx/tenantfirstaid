@@ -20,6 +20,39 @@ uv run run-langsmith-evaluation \
 Results appear in the LangSmith dashboard under your dataset's Experiments tab (see
 [Viewing & Comparing Results](../editing-and-results/viewing-results.qmd)).
 
+## Checks before the run
+
+Before it generates any answers, the command checks that it will test what is in your
+checkout. It only reads, and never changes anything.
+
+### Scenarios
+
+The command compares `tenant-legal-qa-scenarios` in
+LangSmith with `dataset-tenant-legal-qa-examples.jsonl` in your checkout. If they
+differ, it stops, lists the scenarios, and prints the commands that would fix it.
+
+To run anyway, for example to try out an example you haven't uploaded, pass
+`--allow-dataset-mismatch`. The experiment's metadata then records which scenarios
+differed, under "Dataset matches repo". A dataset with any other name has no copy in
+the repo, so it is recorded as "not checked".
+
+### Law index
+
+The chatbot looks up the law in the Vertex AI Search index that
+`VERTEX_AI_DATASTORE_LAWS` names in `backend/.env`, not in the files in the repo. The
+command compares the files that index was built from with
+`backend/scripts/documents/or/`. If any file differs, or the index can't be read, it
+stops.
+
+To run anyway, for example to measure an experimental index, pass
+`--allow-law-index-mismatch`. The metadata then records which files differed, under
+"Law index matches repo".
+
+### Uncommitted changes
+
+The command also warns you about uncommitted changes. The run still works, but
+`langsmith-dataset history baseline` will ignore it.
+
 ## CI/CD
 
 PRs from forked repos don't have access to repository secrets (including

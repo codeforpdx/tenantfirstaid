@@ -84,7 +84,7 @@ flowchart TD
     UI["LangSmith UI<br>(browser editor)"]
     Commit["git commit<br>(shared with team)"]
 
-    JSONL -- "dataset push" --> LS
+    JSONL -- "dataset push (new)<br>example update (edited)" --> LS
     LS -- "edit in browser" --> UI
     UI -- "dataset pull" --> JSONL
     JSONL --> Commit
