@@ -12,7 +12,7 @@
 # read its own backend config as a value and the mise tasks are a separate toolchain --
 # the name is not a credential (IAM governs access), so the risk is drift, not exposure.
 #
-# The three roles below mix storage.* with discoveryengine.* permissions, and roles.tf
+# The conditioned roles below mix storage.* with discoveryengine.* permissions, and roles.tf
 # documents that a *positive* resource condition -- "only allow if the resource matches
 # this bucket" -- would be unsafe on a mixed role: a discoveryengine call's resource name
 # never looks like a GCS bucket path, so it would evaluate false and the condition would
@@ -81,18 +81,6 @@ resource "google_project_iam_member" "power_user" {
   }
 }
 
-resource "google_project_iam_member" "reaper" {
-  project = var.project_id
-  role    = google_project_iam_custom_role.reaper.id
-  member  = "serviceAccount:${google_service_account.reaper.email}"
-
-  condition {
-    title       = local.exclude_state_bucket_condition.title
-    description = local.exclude_state_bucket_condition.description
-    expression  = local.exclude_state_bucket_condition.expression
-  }
-}
-
 # Empty by default, like the two above. If it is set, it is a list rather than a group
 # because this is the only role that can destroy a corpus a deployed environment is
 # serving, so widening it should take a deliberate act per person rather than a
@@ -110,32 +98,4 @@ resource "google_project_iam_member" "admin" {
     description = local.exclude_state_bucket_condition.description
     expression  = local.exclude_state_bucket_condition.expression
   }
-}
-
-# ---------------------------------------------------------------------------
-# This is what the reaper needs in order to be *invoked*, as opposed to what it does.
-# ---------------------------------------------------------------------------
-#
-# The custom role above covers the deletes. These two are about the plumbing that gets
-# the function running at all: a Cloud Functions v2 function triggered by Pub/Sub is a
-# Cloud Run service behind an Eventarc trigger, and the trigger's identity -- which is
-# the reaper's own service account, by design, rather than the default compute account
-# that holds Editor on most projects -- must be able to receive the event and invoke the
-# service.
-#
-# Predefined roles here rather than custom ones: these are platform wiring, not a
-# persona, and neither grants anything over corpus artifacts. They live in admin/ because
-# they are still IAM, and keeping every setIamPolicy call in one rarely-applied module is
-# the property that lets deployment/reaper/ be applied by a power user.
-
-resource "google_project_iam_member" "reaper_event_receiver" {
-  project = var.project_id
-  role    = "roles/eventarc.eventReceiver"
-  member  = "serviceAccount:${google_service_account.reaper.email}"
-}
-
-resource "google_project_iam_member" "reaper_run_invoker" {
-  project = var.project_id
-  role    = "roles/run.invoker"
-  member  = "serviceAccount:${google_service_account.reaper.email}"
 }

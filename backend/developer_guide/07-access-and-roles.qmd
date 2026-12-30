@@ -50,11 +50,9 @@ scripts' output directly rather than through a listing command.
 Two things are deliberately absent from every column.
 
 **Nobody holds routine deletion.** Collecting an expired, unreferenced artifact
-is the reaper's job, and the reaper is a scheduled service account whose refusal
-to delete anything an environment still serves lives in reviewed code in this
-repository. `tfaAdmin` exists for the residue the reaper structurally
-cannot reach, not as a faster way to tidy up — see "The roles, and where the
-line is drawn" in `deployment/admin/README.md`.
+will be the job of the reaper, a scheduled job that is not built yet. `tfaAdmin`
+exists for what such a job cannot reach, not as a faster way to tidy up — see "The
+roles, and where the line is drawn" in `deployment/admin/README.md`.
 
 **Nobody holds the ability to grant roles.** That needs
 `resourcemanager.projects.setIamPolicy`, which is the permission that grants
@@ -63,7 +61,7 @@ permissions, so it stays with project admins.
 ::: {.callout-warning title="You authenticate as yourself, never as a service account"}
 `mise run //:gcloud-login` writes application default credentials for *your*
 Google account, and that is the only credential a person should ever hold here.
-The service accounts in this project — the reaper's, CI's — exist to act without
+The service accounts in this project, such as CI's, exist to act without
 a human, and their keys are long-lived secrets that have to be minted, stored and
 later destroyed. If you are ever handed one, something has gone wrong: holding it
 is indistinguishable from impersonating the account it belongs to, and the roles
@@ -82,13 +80,6 @@ a task and handed back. If it were a self-contained superset, handing it back
 would strip your day-to-day access along with it — and a revoke that breaks
 somebody's laptop is a revoke that gets postponed indefinitely. As a layer, it
 peels off and leaves you exactly where you were.
-
-::: {.callout-note title="The reaper's role is the exception"}
-`tfaReaper` is complete on its own rather than layered. It belongs to a service
-account that holds nothing else, and it must not inherit permissions that were
-shaped around what a *person* needs — a service account that never looks around
-before acting has no business being able to.
-:::
 
 ## Getting access
 

@@ -19,10 +19,6 @@
 # briefly and then removed. Peeling off one layer leaves the person exactly as they
 # were; revoking a self-contained superset would strip their ordinary access with it,
 # which makes handing back a break-glass role something to put off.
-#
-# tfaReaper is the exception and is deliberately complete on its own. It belongs to a
-# service account that holds nothing else, and it must not inherit permissions from a
-# role meant for people.
 
 resource "google_project_iam_custom_role" "read_only" {
   role_id     = "tfaReadOnly"
@@ -83,7 +79,7 @@ resource "google_project_iam_custom_role" "read_only" {
 resource "google_project_iam_custom_role" "power_user" {
   role_id     = "tfaPowerUser"
   title       = "Tenant First Aid power user"
-  description = "Adds building and promoting corpus artifacts to tfaReadOnly. Deliberately cannot delete: that belongs to the reaper."
+  description = "Adds building and promoting corpus artifacts to tfaReadOnly. Deliberately cannot delete: that is left to the planned reaper."
   stage       = "GA"
 
   permissions = [
@@ -156,47 +152,6 @@ resource "google_project_iam_custom_role" "power_user" {
   }
 }
 
-resource "google_project_iam_custom_role" "reaper" {
-  role_id     = "tfaReaper"
-  title       = "Tenant First Aid scratch-artifact reaper"
-  description = "Collect expired, unreferenced corpus artifacts. Held by a service account, never a person, and complete on its own rather than layered."
-  stage       = "GA"
-
-  # Same root cause as tfaPowerUser's above: storage.buckets.delete and
-  # storage.objects.delete are project-wide, so nothing here stops the reaper's own
-  # service account from being used (by a bug or a compromised trigger) to delete an
-  # unrelated bucket, not only an expired scratch artifact. The reference veto that makes
-  # the reaper safe lives entirely in its reviewed code, not in IAM -- see README.md's
-  # "The roles, and where the line is drawn". The OpenTofu state bucket specifically is
-  # excluded at the binding (bindings.tf's locals block); a promoted production corpus
-  # bucket is not, for the same "no committed name to exclude yet" reason noted above.
-  permissions = [
-    # Find candidates and read their leases and manifests.
-    "storage.buckets.list",
-    "storage.buckets.get",
-    "storage.objects.list",
-    "storage.objects.get",
-    # Unmark each datastore from the bucket's manifest as it is collected.
-    "storage.buckets.update",
-    "storage.objects.create",
-    # Collect, in dependency order: apps, then datastores, then the bucket.
-    "discoveryengine.engines.list",
-    "discoveryengine.engines.delete",
-    "discoveryengine.dataStores.delete",
-    "storage.objects.delete",
-    "storage.buckets.delete",
-    # Deleting a datastore returns a long-running operation that Datastore.delete
-    # blocks on, so collecting one needs the poll as well as the delete. Deleting an
-    # app does not -- delete_engine is fire-and-forget -- but the datastore half is
-    # enough to require this.
-    "discoveryengine.operations.get",
-  ]
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
 resource "google_project_iam_custom_role" "admin" {
   role_id = "tfaAdmin"
   title   = "Tenant First Aid admin (break glass)"
@@ -205,17 +160,16 @@ resource "google_project_iam_custom_role" "admin" {
   # README.md; this stays within the cap.
   description = join(" ", [
     "Adds to tfaReadOnly deletion of corpus artifacts the reaper will not collect:",
-    "unleased, promoted, corrupt or orphaned. Granted for a task, then removed. Riskier",
-    "than the reaper's own role: the reference veto that protects production lives in the",
-    "reaper's code and is only advisory here.",
+    "unleased, promoted, corrupt or orphaned. Granted for a task, then removed. Nothing in",
+    "IAM stops it deleting a corpus that production is serving.",
   ])
   stage = "GA"
 
-  # Same root cause and same fix as tfaPowerUser's and tfaReaper's above: these
+  # Same root cause and same fix as tfaPowerUser's above: these
   # storage permissions are project-wide, so every binding of this role (bindings.tf and
   # deployment/mise.toml's grant task) excludes the OpenTofu state bucket specifically. A
   # promoted production corpus bucket is not excluded, for lack of a committed name to
-  # exclude -- the one gap this role cannot close any better than the other two can.
+  # exclude -- the one gap this role cannot close any better than tfaPowerUser can.
   permissions = [
     # Layered on tfaReadOnly. What it adds is the reaper's collection powers in
     # human hands...

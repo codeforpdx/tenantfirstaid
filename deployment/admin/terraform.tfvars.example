@@ -10,8 +10,7 @@ project_id = "tenantfirstaid"
 # Everything below is optional. The defaults bind no humans at all.
 # ---------------------------------------------------------------------------
 #
-# Applied as-is, this module creates the four custom roles and the reaper's service
-# account, and binds only the reaper. Human roles are then assigned by hand by the
+# Applied as-is, this module creates the three custom roles and binds nobody. Human roles are then assigned by hand by the
 # project admin -- the same Discord ask as always, but naming a custom role instead of a
 # broad predefined one. That is the change worth having: "what can a read-only user do?"
 # becomes answerable from roles.tf. Who holds the role stays in the project IAM policy,
@@ -30,8 +29,8 @@ project_id = "tenantfirstaid"
 # power_user_group = "group:tfa-power-users@googlegroups.com"
 
 # The only role that can destroy a corpus a deployed environment is serving. A list
-# rather than a group, so that widening it is a deliberate act per person. Prefer fixing
-# the reaper to adding anyone here; prefer a hand-made console grant to writing an
+# rather than a group, so that widening it is a deliberate act per person. Avoid adding
+# anyone here; prefer a hand-made console grant to writing an
 # address into this file at all.
 admin_members = [
   # "user:someone@example.com",

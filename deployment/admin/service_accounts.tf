@@ -1,17 +1,7 @@
-# The reaper runs as its own identity rather than as anyone's user account. That is
-# what makes "the only thing that can delete a live corpus is code in this repository"
-# true: the service account holds delete permissions, and the only thing holding the
-# service account is the scheduled function.
-
-resource "google_service_account" "reaper" {
-  account_id   = "tfa-corpus-reaper"
-  display_name = "Tenant First Aid corpus reaper"
-  description  = "Collects expired, unreferenced corpus artifacts. Planned collection code, not yet in this repository; see tfaReaper in roles.tf for what it will hold."
-}
-
-# TODO: this is not the project's only service account, and the other two hand-created
-# ones should move into this module too, once each is understood well enough to import
-# safely. As of 2026-09-29, the IAM console lists two more besides this one:
+# This module creates no service account yet.
+#
+# TODO: the two hand-created service accounts should move into this module, once each is
+# understood well enough to import safely. As of 2026-09-29, the IAM console lists these two:
 #
 #   - tenantfirstaid@tenantfirstaid.iam.gserviceaccount.com -- the likely identity behind
 #     the GOOGLE_SERVICE_ACCOUNT_CREDENTIALS secret used by pr-check.yml,
