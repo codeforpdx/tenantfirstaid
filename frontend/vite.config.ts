@@ -12,7 +12,20 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(version),
     },
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        // index.html reports this to Datadog. Only the deploys set it, so fill
+        // in a default here, before Vite looks for the placeholder itself.
+        name: "datadog-env",
+        transformIndexHtml: {
+          order: "pre",
+          handler: (html: string) =>
+            html.replace("%VITE_ENV%", env.VITE_ENV || "dev"),
+        },
+      },
+    ],
     server: {
       proxy: {
         "/api": {

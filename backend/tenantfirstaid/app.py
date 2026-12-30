@@ -6,6 +6,7 @@ route at ``/api/feedback``. Run locally with ``mise run serve``.
 
 import logging
 import os
+import sys
 from typing import Tuple
 
 from flask import Flask
@@ -31,6 +32,12 @@ configure_logging()
 app_env = AppEnv.from_env(load_env_file())
 # Logged so that a server which has lost ENV, and so counts as dev, is noticed.
 logging.getLogger(__name__).info("ENV=%s", app_env)
+
+# Logged to show which copy of ddtrace is in use, since the server's Datadog
+# injector has one of its own.
+if "ddtrace.auto" in sys.modules:
+    dd = sys.modules["ddtrace"]
+    logging.getLogger(__name__).info("ddtrace %s from %s", dd.__version__, dd.__file__)
 
 app = Flask(__name__)
 

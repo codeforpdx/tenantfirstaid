@@ -330,7 +330,7 @@ Before running commands on the server, use available signals to identify the aff
 
 1. **Check the GitHub Actions deploy log first.** Open the [Actions tab](https://github.com/codeforpdx/tenantfirstaid/actions) and look at the most recent deploy run. A failed step there means the issue is in the deploy pipeline, not the running application.
 
-2. **Check DataDog** (if you have access). The production backend ships structured logs with trace injection enabled (`DD_LOGS_INJECTION=true`). Filter by `service:tenant-first-aid` and `env:prod`. Look for:
+2. **Check DataDog** (if you have access). The backend ships JSON logs, and lines written while a request is traced carry its trace ID. Filter by `service:tenant-first-aid` and by `env:prod` or `env:staging`. Look for:
    - HTTP 5xx errors → likely Gunicorn / Flask issue
    - Timeout patterns → check Gunicorn worker count or GCP API latency
    - Crash loops (repeated startup logs) → missing or malformed env vars
@@ -553,14 +553,37 @@ For Google Cloud (Vertex AI) access needed for local development, see [README.md
 
 ### DataDog (current)
 
-The production Gunicorn service is instrumented with DataDog for log collection and correlation. The following variables are set in the systemd service unit ([`deployment/config/tenantfirstaid-backend.service`](deployment/config/tenantfirstaid-backend.service)):
+The Gunicorn service on each server is instrumented with DataDog for log collection and correlation. The following variables are set in the systemd service unit ([`deployment/config/tenantfirstaid-backend.service`](deployment/config/tenantfirstaid-backend.service)):
 
 | Variable | Value | Purpose |
 |----------|-------|---------|
 | `DD_SERVICE` | `tenant-first-aid` | Service identifier in DataDog |
-| `DD_ENV` | `prod` | Environment tag |
-| `DD_LOGS_INJECTION` | `true` | Injects trace IDs into log lines |
+| `DD_ENV` | `prod` or `staging` | Environment tag. The deploy workflows write it to `/etc/tenantfirstaid/env`, which overrides the unit file's `prod` |
+| `DD_LOGS_INJECTION` | `true` | Adds trace IDs to log records |
 | `DD_LOGS_ENABLED` | `true` | Enables log forwarding to DataDog |
+
+Tracing comes from the `ddtrace` package, which the backend depends on, so its version is set by [`backend/uv.lock`](backend/uv.lock) and updates with each deploy. It loads when `ENV` is set to anything other than `dev` (see [`backend/tenantfirstaid/__init__.py`](backend/tenantfirstaid/__init__.py)).
+
+The browser reports the same value: the deploy workflows pass `vars.ENV` to the frontend build as `VITE_ENV`, which fills in the `env` setting in [`frontend/index.html`](frontend/index.html). A build without it reports `dev`.
+
+#### Log format
+
+On a server with `DD_ENV` set, [`backend/gunicorn.conf.py`](backend/gunicorn.conf.py) writes each Gunicorn and application log line as one JSON object. Datadog reads the `env` tag and the trace and span IDs from its `dd` field, and a traceback stays in the same entry as its message. `journalctl` shows the same JSON.
+
+- Only lines written during a traced request have trace IDs. Gunicorn's access log is written outside the request, so it has none.
+- Messages that `ddtrace` prints through its own handler, and anything written with `print`, stay plain text with no `env` tag.
+
+#### Tracing and privacy
+
+Some `ddtrace` features upload what users type. [`backend/tenantfirstaid/tracing.py`](backend/tenantfirstaid/tracing.py) keeps them off and removes error messages and stacks from traces, so errors in Datadog show only their type and where they happened. `ddtrace` settings such as sampling rates cannot be changed from the Datadog UI.
+
+The limits of this:
+
+- A Datadog fleet-managed `application_monitoring.yaml` ranks above the app's settings. If it turns on one of these features, the app does not load `ddtrace` and logs why. The deploy log warns if such a file exists.
+- If the app does not load `ddtrace`, the server's Datadog injector still does not load its own, because it skips an app that has `ddtrace` installed. This comes from reading the [injector script in 3.7.0](https://github.com/DataDog/dd-trace-py/blob/v3.7.0/lib-injection/sources/sitecustomize.py), the version on the server, not from a test there. Check it again after a Datadog upgrade, because an injected copy would not have these protections.
+- Only the features listed in `tracing.py` have been considered. Check the list, and the traces, when upgrading `ddtrace`.
+- The fleet check and the error removal use `ddtrace` internals, which an upgrade could change. `tests/test_tracing.py` covers both.
+- The server's Datadog agent and injector are set up by hand and are not described in this repository.
 
 The DataDog agent and its API key are configured directly on the server by a server admin and are not stored in this repository or the CI pipeline.
 

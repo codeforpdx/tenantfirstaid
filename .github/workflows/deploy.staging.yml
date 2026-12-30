@@ -50,6 +50,9 @@ jobs:
 
       - name: Build UI
         working-directory: ${{ vars.FRONTEND_DIR }}
+        env:
+          # The browser's Datadog env tag, filled into index.html.
+          VITE_ENV: ${{ vars.ENV }}
         run: |
           npm ci
           npm run build
@@ -108,6 +111,7 @@ jobs:
             sudo chown root:root /etc/tenantfirstaid
             cat > /etc/tenantfirstaid/env <<EOF
             ENV=${{ vars.ENV }}
+            DD_ENV=${{ vars.ENV }}
             FLASK_SECRET_KEY=${{ secrets.FLASK_SECRET_KEY }}
             DB_HOST=${{secrets.DB_HOST}}
             DB_PASSWORD=${{secrets.DB_PASSWORD}}
@@ -135,6 +139,12 @@ jobs:
             ${{ secrets.GOOGLE_SERVICE_ACCOUNT_CREDENTIALS}}
             EOF
             chmod 640 /etc/tenantfirstaid/google-service-account.json
+
+            # Server settings belong in this repository. Warn about Datadog's
+            # managed config, which can override the app's tracing settings.
+            if sudo find /etc/datadog-agent/managed -name application_monitoring.yaml 2>/dev/null | grep -q .; then
+              echo "WARNING: Datadog fleet config found. See 'Tracing and privacy' in Deployment.md."
+            fi
 
             # Ownership, restart, reload
             sudo chown -R $USER:www-data ${{ vars.REMOTE_APP_DIR }}

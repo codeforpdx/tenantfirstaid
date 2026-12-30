@@ -20,14 +20,16 @@
           applicationId: "51dade6d-207e-4a25-b659-fbbbe95a48b6",
           site: "us5.datadoghq.com",
           service: "tenant-first-aid",
-          env: "prod",
+          env: "%VITE_ENV%",
           version: "1.0.0",
           sessionSampleRate: 100,
           sessionReplaySampleRate: 100,
           // Chats hold personal details, so replays and action names are masked.
           defaultPrivacyLevel: "mask",
           enablePrivacyForActionName: true,
-          allowedTracingUrls: ["https://tenantfirstaid.com"],
+          // Link requests to backend traces only for the site that served the
+          // page, which is staging on staging.
+          allowedTracingUrls: [window.location.origin + "/"],
         });
     </script>
   </head>
