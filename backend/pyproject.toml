@@ -5,7 +5,7 @@
 # (unlike `great-docs build`) ignores the `module:` override in great-docs.yml.
 name = "tenantfirstaid"
 version = "0.6.0"
-requires-python = ">=3.12,<3.16"
+requires-python = ">=3.13,<3.16"
 dependencies = [
   "flask>=3.1.3",
   "flask-mailman>=1.1.1",
