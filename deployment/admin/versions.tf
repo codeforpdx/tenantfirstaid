@@ -7,7 +7,10 @@
 # human does once".
 
 terraform {
-  required_version = ">= 1.9"
+  # 1.12.16 fixes the December 2026 security advisories on the 1.12 line. This form also
+  # keeps out 1.13 releases that lack those fixes. Change it along with the pin in
+  # ../mise.toml.
+  required_version = "~> 1.12.16"
 
   required_providers {
     google = {
