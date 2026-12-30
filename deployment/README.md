@@ -88,7 +88,7 @@ flags is both safer and simpler.
 
 `deployment/admin/` defines the service account, the four custom roles and the reaper's
 bindings. Applying it needs project-level `resourcemanager.projects.setIamPolicy`, plus
-`iam.roles.create` and `iam.serviceAccounts.create` — privileges a maintainer does not have
+`iam.roles.create` and `iam.serviceAccounts.create` — privileges a power user does not have
 and should not need for routine work.
 
 **Who can apply it: a project Owner.** No single other predefined role is sufficient,
@@ -157,7 +157,7 @@ and `projectIamAdmin` in particular sounds sufficient for this module and is not
 > commits the reaper's `account_id` outright) — see
 > [Service accounts in this project](#service-accounts-in-this-project) below.
 
-Everything else — `reaper/`, and later `envs/<name>/` — is applied by a maintainer, taking
+Everything else — `reaper/`, and later `envs/<name>/` — is applied by a power user, taking
 the reaper's service-account email as an input rather than creating it. That split is a
 security property, not a convenience: if routine applies never need `setIamPolicy`, then a
 compromised laptop or a bad plan cannot escalate privileges — the worst it can do is break

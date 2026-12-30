@@ -44,7 +44,7 @@ Rows marked *(planned)* describe tooling that does not exist in this repository
 yet — an artifact listing command, TTL leases and bucket manifests, and a
 promotion step that clears one. The role already grants the permissions those
 rows need; only the commands are missing. Until they land, provisioning and
-handing off a corpus artifact happens by the maintainer reading the create
+handing off a corpus artifact happens by the power user reading the create
 scripts' output directly rather than through a listing command.
 
 Two things are deliberately absent from every column.

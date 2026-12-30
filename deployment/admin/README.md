@@ -193,16 +193,16 @@ roles for the length of the apply and dropping them afterwards — see the root
 Because every `setIamPolicy` call in the project lives in this one rarely-applied module,
 applying `reaper/` and later `envs/<name>/` needs no privilege *this* module grants: they
 take the reaper's service-account email as an input rather than creating it. So a
-compromised maintainer laptop, or a bad plan in an operational module, cannot escalate
+compromised power user laptop, or a bad plan in an operational module, cannot escalate
 privileges — the worst it can do is break the environment it already governs. That is
-narrower than "needs no privileges at all": a maintainer applying `reaper/` still needs
+narrower than "needs no privileges at all": a power user applying `reaper/` still needs
 whatever Cloud Functions, Eventarc, Pub/Sub and Cloud Scheduler deploy-time permissions
 that module requires, none of which are modeled as a role here yet, because nobody has
 run that apply and read the 403s.
 
 That is why the reaper's Eventarc and Cloud Run bindings are *here* rather than next to
 the function they serve. They are platform wiring rather than a persona, and they would be
-more natural in `reaper/` — but putting them there would mean a maintainer applying the
+more natural in `reaper/` — but putting them there would mean a power user applying the
 reaper needs `setIamPolicy`, which would forfeit the property above for the sake of tidier
 file placement.
 
@@ -266,7 +266,7 @@ accepts a condition on a custom role regardless of what permissions it carries �
 nothing for `grant` or `apply-admin` to reject at apply time. The condition is evaluated
 per request instead, and the real open question was whether a `discoveryengine.*` request
 populates `resource.name` the way a GCS request does; if it doesn't, `resource.name !=
-"..."` could evaluate to true, to false, or to an error, and any of those is a maintainer
+"..."` could evaluate to true, to false, or to an error, and any of those is a power user
 hitting a runtime 403 on `create-datastore-gcs` or `documents.import` despite the grant
 looking correct — a silent failure, not the loud one this document claimed. The expression
 now leads with `resource.service != "storage.googleapis.com" ||`, so a

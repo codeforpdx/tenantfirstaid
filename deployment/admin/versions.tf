@@ -1,4 +1,4 @@
-# Applied rarely, and not by a maintainer: this module needs iam.roles.create,
+# Applied rarely, and not by a power user: this module needs iam.roles.create,
 # iam.serviceAccounts.create and resourcemanager.projects.setIamPolicy together, and no
 # single predefined role short of Owner holds all three. A projectIamAdmin holder alone
 # fails on the first google_project_iam_custom_role, having created nothing -- but can

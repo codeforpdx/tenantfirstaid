@@ -38,7 +38,7 @@
 # not populate resource.name the way a GCS request does, leaving `resource.name != "..."`
 # to evaluate against an empty or absent field. Whether that evaluates to true, to false or
 # to an error was unconfirmed, and each of those is a different silent failure mode: a
-# maintainer discovering a runtime 403 on create-datastore-gcs or documents.import despite
+# power user discovering a runtime 403 on create-datastore-gcs or documents.import despite
 # the grant looking correct, in the worst case. The resource.service guard narrows the
 # question to whether Discovery Engine leaves both attributes unevaluable: CEL's || is
 # commutative with respect to errors, so it returns true when either side is true even if
@@ -126,7 +126,7 @@ resource "google_project_iam_member" "admin" {
 # Predefined roles here rather than custom ones: these are platform wiring, not a
 # persona, and neither grants anything over corpus artifacts. They live in admin/ because
 # they are still IAM, and keeping every setIamPolicy call in one rarely-applied module is
-# the property that lets deployment/reaper/ be applied by a maintainer.
+# the property that lets deployment/reaper/ be applied by a power user.
 
 resource "google_project_iam_member" "reaper_event_receiver" {
   project = var.project_id

@@ -106,6 +106,9 @@ elevated_roles=""
 revoke() {
   # Runs on every exit path, including a failed apply or a Ctrl-C mid-plan. Leaving a
   # standing roleAdmin grant behind is the failure this whole task exists to avoid.
+  #
+  # The saved plan holds resource details, so it does not outlive the run either.
+  rm -f admin/tfplan
   [ -n "$elevated_roles" ] || return 0
   echo ""
   echo "revoking temporary grants"
@@ -118,6 +121,18 @@ revoke() {
       || echo "  ! $role NOT revoked -- it expires on its own, but check by hand" >&2
   done
 }
+
+# Armed before the first grant, not after the last: a failure partway through would
+# otherwise leave a role bound with nothing to clean it up.
+#
+# INT and TERM are trapped separately from EXIT and explicitly exit, rather than relying
+# on EXIT alone: under dash (mise's default shell), registering a trap for a signal
+# overrides its default terminate-the-process behaviour, so a script that traps INT but
+# never exits from that handler keeps running after a Ctrl-C instead of stopping. The
+# explicit `exit` is what actually ends the run; it triggers the EXIT trap in turn, so
+# revoke still runs exactly once.
+trap revoke EXIT
+trap 'exit 1' INT TERM
 
 if [ -n "${usage_elevate:-}" ]; then
   # //backend:whoami is the single source of truth for "who does ADC say I am" -- it reads
@@ -146,18 +161,6 @@ if [ -n "${usage_elevate:-}" ]; then
 print((datetime.datetime.now(datetime.timezone.utc)
        + datetime.timedelta(minutes=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%SZ'))" "$minutes")
   echo "elevating $member until $expiry"
-
-  # Armed before the first grant, not after the last: a failure partway through would
-  # otherwise leave a role bound with nothing to clean it up.
-  #
-  # INT and TERM are trapped separately from EXIT and explicitly exit, rather than relying
-  # on EXIT alone: under dash (mise's default shell), registering a trap for a signal
-  # overrides its default terminate-the-process behaviour, so a script that traps INT but
-  # never exits from that handler keeps running after a Ctrl-C instead of stopping. The
-  # explicit `exit` is what actually ends the run; it triggers the EXIT trap in turn, so
-  # revoke still runs exactly once.
-  trap revoke EXIT
-  trap 'exit 1' INT TERM
 
   # Whether (member, role) is already bound, in any condition, is the authoritative check
   # for both "does elevation still need to grant this role" and "is it safe to register
@@ -512,6 +515,17 @@ role_bound() {
     --format="value(bindings.role)" | grep -q .
 }
 
+# Allow policies are additive, so an expiring grant beside one with no expiry never
+# lapses. A binding has no expiry when its condition does not mention request.time.
+if [ -n "$expiry" ] && gcloud projects get-iam-policy "$project" \
+    --flatten="bindings[].members" \
+    --filter="bindings.role=projects/$project/roles/$named_role_id AND bindings.members=$member" \
+    --format="value(bindings.role, bindings.condition.expression)" \
+    | grep -v 'request\.time' | grep -q .; then
+  echo "warning: $member already holds $named_role_id with no expiry, so access will NOT lapse." >&2
+  echo "To make it expire, run grant with --role ${usage_role} --revoke first, then grant again." >&2
+fi
+
 # Granting needs resourcemanager.projects.setIamPolicy, which a projectIamAdmin or Owner
 # already holds -- no elevation, unlike apply-admin. Anyone who cannot run this should not
 # be onboarding people.
@@ -596,7 +610,26 @@ export CLOUDSDK_AUTH_ACCESS_TOKEN
 rows=$(gcloud projects get-iam-policy tenantfirstaid \
   --flatten="bindings[].members" \
   --filter="bindings.role:projects/tenantfirstaid/roles/tfa" \
-  --format="table(bindings.role.basename():label=ROLE, bindings.members:label=PRINCIPAL)")
+  --format=json | python3 -c '
+import json, re, sys
+
+rows = []
+for entry in json.load(sys.stdin):
+    binding = entry["bindings"]
+    condition = binding.get("condition") or {}
+    expiry = re.search("request[.]time < timestamp[(]\"([^\"]+)\"", condition.get("expression", ""))
+    rows.append((
+        binding["role"].rsplit("/", 1)[-1],
+        binding["members"],
+        expiry.group(1) if expiry else "never",
+        condition.get("title", "-"),
+    ))
+if rows:
+    rows = [("ROLE", "PRINCIPAL", "EXPIRES", "CONDITION")] + sorted(rows)
+    widths = [max(len(row[i]) for row in rows) for i in range(4)]
+    for row in rows:
+        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
+')
 
 # An empty result is ambiguous enough to be worth a sentence: it means nobody holds a
 # custom role, which before admin/ has been applied is because none of them exist.
