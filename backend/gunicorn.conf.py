@@ -76,5 +76,9 @@ class JsonLogger(Logger):
         root.setLevel(logging.INFO)
 
 
-if os.environ.get("DD_ENV"):
-    logger_class = JsonLogger
+# Gunicorn reads this name from the module. Listing it as an export tells code
+# scanners, which see no other use of it, that it is not dead.
+__all__ = ["logger_class"]
+
+# The second value is gunicorn's own default.
+logger_class = JsonLogger if os.environ.get("DD_ENV") else "gunicorn.glogging.Logger"

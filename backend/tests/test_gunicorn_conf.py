@@ -28,7 +28,7 @@ def record(**extra) -> logging.LogRecord:
 
 
 def test_dev_keeps_the_default_logger(monkeypatch):
-    assert "logger_class" not in load(monkeypatch, None)
+    assert load(monkeypatch, None)["logger_class"] == "gunicorn.glogging.Logger"
 
 
 def test_a_server_logs_json(monkeypatch):
