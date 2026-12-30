@@ -5,7 +5,7 @@ ARG PORT=5001
 # -----------------------------------------------
 # base: common environment and UV configuration
 # -----------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6 AS base
+FROM ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf AS base
 
 WORKDIR /app
 
@@ -14,14 +14,22 @@ ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/app/.venv
 
+# Some dependencies have no Python 3.15 wheels yet and compile from source. Only the
+# deps stages build on this one, so the compiler stays out of the final images.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential && \
+    rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml uv.lock ./
 
 # -----------------------------------------------
 # deps-prod: install production dependencies only
 # -----------------------------------------------
+# --no-build fails this stage if a production dependency has no wheel, because the
+# droplets must not compile anything.
 FROM base AS deps-prod
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev --no-build
 
 # -----------------------------------------------
 # deps-dev: install all dependencies (incl. dev)
@@ -33,7 +41,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # -----------------------------------------------
 # runtime: lean production image
 # -----------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6 AS runtime
+FROM ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf AS runtime
 
 ARG PORT
 ENV PORT=${PORT}
@@ -58,7 +66,7 @@ CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT} --workers 2 --threads 4 tenant
 # -----------------------------------------------
 # ci: full dev environment for running checks
 # -----------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6 AS ci
+FROM ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf AS ci
 
 WORKDIR /app
 

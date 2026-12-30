@@ -7,16 +7,16 @@
 # (e.g. `mise run test -- --cov`).
 
 [tools]
-# Mirror backend/Dockerfile's ghcr.io/astral-sh/uv:python3.13-* base.
+# Mirror backend/Dockerfile's ghcr.io/astral-sh/uv:*-python3.15-* base.
 # Pinned to an exact version (for reproducibility, and because the aqua backend's
 # `latest` alias currently 404s on astral-sh/uv). Bump as new uv releases land.
 uv = "0.14.0"
 
 [env]
-# Let uv own the Python interpreter (as the uv:python3.13 base image does), so
-# `uv sync` / `uv run` resolve 3.13 regardless of any system Python on PATH.
-# pyproject.toml requires >=3.12,<3.14; 3.13 matches the Dockerfile.
-UV_PYTHON = "3.13"
+# Let uv own the Python interpreter (as the uv python3.15 base image does), so
+# `uv sync` / `uv run` resolve 3.15 regardless of any system Python on PATH.
+# pyproject.toml requires >=3.13,<3.16; 3.15 matches the Dockerfile.
+UV_PYTHON = "3.15"
 
 [tasks.sync]
 description = "Sync deps into .venv."

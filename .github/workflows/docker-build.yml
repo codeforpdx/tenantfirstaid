@@ -1,0 +1,34 @@
+name: Docker Build
+
+# Nothing else in CI builds these images. The builds are slow, so they run only when a
+# pull request changes a Dockerfile, a .dockerignore, a lock file, backend/pyproject.toml
+# or this workflow. Do not make this a required check, because it would stay pending on
+# every other pull request.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "**/Dockerfile"
+      - "**/.dockerignore"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "frontend/package-lock.json"
+      - ".github/workflows/docker-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The frontend build also generates the assets, so it exercises the Python setup
+      # in frontend/Dockerfile.
+      - name: Build the frontend image
+        run: docker build -f frontend/Dockerfile --target production .
+
+      - name: Build the backend image
+        run: docker build --target runtime backend

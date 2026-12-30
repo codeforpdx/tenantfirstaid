@@ -7,11 +7,16 @@ FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd
 
 WORKDIR /workspace/frontend
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
+
+# Set up Python as the frontend-build job in pr-check.yml does: the same image, the same
+# Python version and no dev dependencies. Some of those compile from source, which this
+# image cannot do. The install directory is outside /root because some mise tasks
+# run this image as the host user.
+ENV UV_PYTHON=3.15 \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    UV_NO_DEV=1
+RUN uv python install "$UV_PYTHON"
 
 COPY frontend/package*.json ./
 RUN npm ci

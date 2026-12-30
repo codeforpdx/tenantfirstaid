@@ -13,9 +13,20 @@ on:
 
 jobs:
   backend-test:
+    name: backend-test (${{ matrix.python }})
     runs-on: ubuntu-latest
-    # Run in the same image as backend/Dockerfile, so keep the two digests in step.
-    container: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same image as backend/Dockerfile, so keep the two digests in step.
+          - python: "3.15"
+            image: ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf
+          # The LangGraph deployment runs this version (backend/langgraph.json). Remove
+          # this entry once LangGraph supports the version above.
+          - python: "3.13"
+            image: ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie-slim@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6
+    container: ${{ matrix.image }}
     defaults:
       run:
         # Container jobs default to sh.
@@ -46,12 +57,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Some dependencies have no Python 3.15 wheels yet and compile from source,
+      # as in backend/Dockerfile.
+      - name: Install a compiler
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential
+
       - name: Cache uv downloads
         uses: actions/cache@v6
         with:
           path: /tmp/uv-cache
           # No restore-keys, so that old package versions do not pile up.
-          key: uv-wheels-trixie-py3.13-${{ hashFiles('backend/uv.lock') }}
+          key: uv-wheels-trixie-py${{ matrix.python }}-${{ hashFiles('backend/uv.lock') }}
 
       - name: Sync dependencies
         run: uv sync --locked --dev
@@ -99,6 +117,11 @@ jobs:
     permissions:
       contents: 'read'
 
+    env:
+      # Asset generation does not need the dev dependencies, and on Python 3.15
+      # some of them compile from source, which this image cannot do.
+      UV_NO_DEV: "1"
+
     defaults:
       run:
         working-directory: frontend
@@ -114,7 +137,7 @@ jobs:
           version: "0.14.0"
 
       - name: Set up Python
-        run: uv python install 3.13
+        run: uv python install 3.15
         working-directory: backend
 
       - name: Sync backend dependencies
