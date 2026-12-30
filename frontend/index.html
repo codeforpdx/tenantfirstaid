@@ -27,7 +27,9 @@
           // Chats hold personal details, so replays and action names are masked.
           defaultPrivacyLevel: "mask",
           enablePrivacyForActionName: true,
-          allowedTracingUrls: ["https://tenantfirstaid.com"],
+          // Link requests to backend traces only for the site that served the
+          // page, which is staging on staging.
+          allowedTracingUrls: [window.location.origin + "/"],
         });
     </script>
   </head>
