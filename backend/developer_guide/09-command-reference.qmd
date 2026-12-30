@@ -91,7 +91,7 @@ host, install Quarto and harper-cli yourself.
 ## Corpus ingestion tasks
 
 These build and publish the Vertex AI Search corpus, in the order shown, and
-they need `tfaCorpusMaintainer` — see [Access & Roles](07-access-and-roles.qmd).
+they need `tfaPowerUser` — see [Access & Roles](07-access-and-roles.qmd).
 The narrative is in [Corpus Ingestion](08-corpus-ingestion.qmd). Required inputs
 (bucket / datastore / app IDs) are task flags; ad-hoc script flags pass through
 after `--`.
@@ -128,13 +128,13 @@ needs project-admin rights; `list-access` is read-only and needs only
 | Task          | Purpose                                                                       |
 | ------------: | :---------------------------------------------------------------------------- |
 | `list-access` | Show who currently holds each Tenant First Aid custom role.                     |
-| `grant`       | Grant or revoke a role for one person. Takes the Google account as a positional argument, plus `--role <contributor\|corpus-maintainer\|corpus-admin>`, `--revoke`, `--expires <days>`, `--dry-run`. |
+| `grant`       | Grant or revoke a role for one person. Takes the Google account as a positional argument, plus `--role <read-only\|power-user\|admin>`, `--revoke`, `--expires <days>`, `--dry-run`. |
 | `apply-admin` | Apply the role definitions themselves. Needs elevation (`--elevate`); `--plan-only` shows the plan without applying. |
 
 : Access tasks {#tbl-access-tasks}
 
 ::: {.callout-note title="`grant` binds the whole stack"}
-The roles are layers, so `--role corpus-maintainer` binds `tfaContributor` *and*
-`tfaCorpusMaintainer`. `--revoke` and `--expires` apply only to the top layer, so
+The roles are layers, so `--role power-user` binds `tfaReadOnly` *and*
+`tfaPowerUser`. `--revoke` and `--expires` apply only to the top layer, so
 a lapsed break-glass grant drops back to ordinary access rather than to nothing.
 :::

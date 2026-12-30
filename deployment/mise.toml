@@ -163,7 +163,7 @@ print((datetime.datetime.now(datetime.timezone.utc)
   # for both "does elevation still need to grant this role" and "is it safe to register
   # this role for the --all revoke below". A permission probe cannot tell "holds this
   # permission via some broader, unrelated role" apart from "holds this exact role" --
-  # and a caller who holds tfaCorpusMaintainer, say, would pass a storage.buckets.get
+  # and a caller who holds tfaPowerUser, say, would pass a storage.buckets.get
   # probe without holding roles/storage.admin at all, so the probe answers the wrong
   # question either way. --all removes whatever binding matches (member, role) regardless
   # of its condition, so granting based on a probe and revoking based on "did we grant it"
@@ -321,9 +321,9 @@ description = "Grant or revoke one of the custom roles for a person. Onboarding,
 tools = { gcloud = "586.0.0" }
 usage = '''
 arg "<principal>" help="An EXISTING Google account, e.g. someone@gmail.com. This binds a role to an identity; it never creates one. A bare address is treated as a user."
-flag "--role <role>" help="contributor (default), corpus-maintainer, or corpus-admin." default="contributor"
+flag "--role <role>" help="read-only (default), power-user, or admin." default="read-only"
 flag "--revoke" help="Remove the binding instead of adding it. Offboarding."
-flag "--expires <days>" help="Make the grant lapse after N days. Standing access is the thing worth minimising; a contributor who still needs it re-asks."
+flag "--expires <days>" help="Make the grant lapse after N days. Standing access is the thing worth minimising; a read-only user who still needs it re-asks."
 flag "--dry-run" help="Print the change without making it."
 '''
 run = '''
@@ -345,7 +345,7 @@ set -eu
 # permanently logged with who did it. A tfvars file would be a worse record.
 project="tenantfirstaid"
 # Must match state_bucket in the apply-admin task above and the bucket in
-# admin/versions.tf. tfaCorpusMaintainer and tfaCorpusAdmin mix storage.* with
+# admin/versions.tf. tfaPowerUser and tfaAdmin mix storage.* with
 # discoveryengine.* permissions, so every binding of either below carries a condition
 # that *excludes* this one named bucket rather than *allowing* a class of them -- see
 # admin/bindings.tf's locals block, which this mirrors, for why the exclude form is safe
@@ -377,26 +377,26 @@ CLOUDSDK_AUTH_ACCESS_TOKEN="$(gcloud auth application-default print-access-token
 }
 export CLOUDSDK_AUTH_ACCESS_TOKEN
 
-# The roles are layers, so a grant binds a stack: tfaContributor is the base everyone
+# The roles are layers, so a grant binds a stack: tfaReadOnly is the base everyone
 # holds, and the other two carry only what they add. Listed base-first; the last entry is
 # the layer the caller named.
 case "${usage_role}" in
-  contributor)       role_ids="tfaContributor" ;;
-  corpus-maintainer) role_ids="tfaContributor tfaCorpusMaintainer" ;;
-  corpus-admin)      role_ids="tfaContributor tfaCorpusAdmin" ;;
+  read-only)         role_ids="tfaReadOnly" ;;
+  power-user)        role_ids="tfaReadOnly tfaPowerUser" ;;
+  admin)             role_ids="tfaReadOnly tfaAdmin" ;;
   # tfaReaper is absent on purpose: it belongs to the reaper's service account, which
   # admin/ creates and binds. A human holding it could delete a live corpus with none of
   # the reference veto that makes the reaper safe.
   *)
-    echo "unknown --role '${usage_role}'. Use contributor, corpus-maintainer or corpus-admin." >&2
+    echo "unknown --role '${usage_role}'. Use read-only, power-user or admin." >&2
     exit 1 ;;
 esac
 named_role_id="${role_ids##* }"
 
 # A revoke peels off only the layer named, leaving the base intact. Removing
-# tfaCorpusAdmin should return someone to ordinary contributor access, not lock them out
+# tfaAdmin should return someone to ordinary read-only access, not lock them out
 # -- that is what makes handing a break-glass role back cheap. It also means a bare
-# `--role contributor --revoke` is not full offboarding by itself for someone who also
+# `--role read-only --revoke` is not full offboarding by itself for someone who also
 # holds a higher layer: it leaves that layer bound, and offboarding them needs one revoke
 # per layer they were granted, highest first.
 if [ -n "${usage_revoke:-}" ]; then
@@ -476,23 +476,23 @@ if [ -n "${usage_dry_run:-}" ]; then
   exit 0
 fi
 
-# corpus-admin is the one role that can destroy a corpus a deployed environment is
+# admin is the one role that can destroy a corpus a deployed environment is
 # serving -- more dangerous than the reaper's, because the reference veto lives in the
 # reaper's reviewed code and a human has no such constraint. Granting it should take a
 # deliberate keystroke.
-if [ "$named_role_id" = "tfaCorpusAdmin" ] && [ -z "${usage_revoke:-}" ]; then
+if [ "$named_role_id" = "tfaAdmin" ] && [ -z "${usage_revoke:-}" ]; then
   echo ""
-  echo "tfaCorpusAdmin can permanently delete the corpus production is serving."
+  echo "tfaAdmin can permanently delete the corpus production is serving."
   echo "Prefer fixing the reaper to granting this. Type 'grant' to continue:"
   # Not plain `read -r confirm`: mise does not connect a task's stdin to the terminal
   # unless the task is `raw = true`, which this one is not (raw disables the concurrent,
   # prefixed output every other task in this file relies on). Without a real stdin, read
   # hits EOF, fails, and -- under `set -e` -- exits before the "aborted." line ever
-  # prints, so granting tfaCorpusAdmin looks like it fails for no reason. Reading directly
+  # prints, so granting tfaAdmin looks like it fails for no reason. Reading directly
   # from the controlling terminal sidesteps that regardless of how mise wired stdin, and
   # failing closed here is the safe direction: no confirmation is not a confirmation.
   if [ ! -r /dev/tty ]; then
-    echo "no interactive terminal to confirm from -- refusing to grant tfaCorpusAdmin unattended." >&2
+    echo "no interactive terminal to confirm from -- refusing to grant tfaAdmin unattended." >&2
     exit 1
   fi
   read -r confirm < /dev/tty
@@ -513,8 +513,8 @@ role_bound() {
 # be onboarding people.
 for role_id in $target_role_ids; do
   # A base layer already held is left exactly as it is, rather than re-added with
-  # --condition=None. Without this, someone granted `--role contributor --expires 30` and
-  # later `--role corpus-maintainer` (no --expires) ends up holding tfaContributor twice --
+  # --condition=None. Without this, someone granted `--role read-only --expires 30` and
+  # later `--role power-user` (no --expires) ends up holding tfaReadOnly twice --
   # once expiring, once not -- and IAM policies are additive, so the unconditional copy
   # makes the expiry meaningless. This only runs on the add path: a revoke's
   # target_role_ids is the named layer alone, so it never touches a base layer.
@@ -523,10 +523,10 @@ for role_id in $target_role_ids; do
     continue
   fi
   # The expiry goes on the named layer alone. A break-glass grant should lapse back to
-  # ordinary access, so time-bounding the contributor base underneath it would expire the
+  # ordinary access, so time-bounding the read-only base underneath it would expire the
   # very thing the layering exists to preserve.
   #
-  # tfaCorpusMaintainer and tfaCorpusAdmin additionally always carry the exclude-state-
+  # tfaPowerUser and tfaAdmin additionally always carry the exclude-state-
   # bucket condition, expiry or not -- these are the two roles that mix storage.* with
   # discoveryengine.* permissions and can otherwise read or destroy OpenTofu state. See
   # the note above $exclude_state_bucket for why an exclude, rather than an allow, is the
@@ -534,7 +534,7 @@ for role_id in $target_role_ids; do
   role_condition_arg="$condition_arg"
   if [ -z "${usage_revoke:-}" ]; then
     case "$role_id" in
-      tfaCorpusMaintainer|tfaCorpusAdmin) storage_condition="$exclude_state_bucket" ;;
+      tfaPowerUser|tfaAdmin) storage_condition="$exclude_state_bucket" ;;
       *)                                  storage_condition="" ;;
     esac
     if [ -n "$expiry" ] && [ "$role_id" = "$named_role_id" ]; then
@@ -557,7 +557,7 @@ echo "done. Membership changes can take a few minutes to take effect."
 if [ -z "${usage_revoke:-}" ]; then
   # GCP does not check that the address belongs to a real Google account, and this task
   # validates only its syntax -- so a typo produces a binding that matches nobody, reports
-  # success, and leaves the contributor on 403 while the console shows the grant sitting
+  # success, and leaves the read-only user on 403 while the console shows the grant sitting
   # there looking correct. Nothing here can close that gap; only the person signing in can.
   echo ""
   echo "This bound a role to an existing account -- it did not create one, and nothing"

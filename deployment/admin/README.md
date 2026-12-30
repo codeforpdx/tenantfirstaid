@@ -26,14 +26,14 @@ Each row is a deliberate cut. Read on for why each one is where it is.
 **The roles are the durable, reviewable artifact. Who holds them is not.**
 
 Before this module existed, access was granted by hand and the role was unnamed, so
-nobody could answer "what can a contributor do?" — and the answer turned out to be wrong
-in both directions: a maintainer could not run `list-artifacts` (`storage.buckets.list`
-denied) while a contributor who only needed to query a datastore may have held far more.
+nobody could answer "what can a read-only user do?" — and the answer turned out to be wrong
+in both directions: a power user could not run `list-artifacts` (`storage.buckets.list`
+denied) while a read-only user who only needed to query a datastore may have held far more.
 
 `roles.tf` fixes that half. Every permission in it was derived by running the tooling and
 reading the 403, not guessed, and the comments record which run demanded which permission.
-That is what makes the maintainer/reaper split real rather than aspirational:
-`tfaCorpusMaintainer` genuinely cannot delete a corpus, because the permission is absent
+That is what makes the power-user/reaper split real rather than aspirational:
+`tfaPowerUser` genuinely cannot delete a corpus, because the permission is absent
 from the role rather than merely absent from the documentation.
 
 The roster half stays out of the repository, and that is not a compromise — it is the
@@ -79,7 +79,7 @@ Onboarding is two commands run by two different people, and the order matters:
 
     # a project admin, pasting that line verbatim
     mise run //deployment:grant user:someone@gmail.com
-    mise run //deployment:grant user:someone@gmail.com --role corpus-maintainer
+    mise run //deployment:grant user:someone@gmail.com --role power-user
     mise run //deployment:grant user:someone@gmail.com --expires 90
     mise run //deployment:grant user:someone@gmail.com --revoke
     mise run //deployment:list-access
@@ -120,7 +120,7 @@ place.
 `grant` wraps `gcloud projects add-iam-policy-binding` with the role names from this
 module, validates the principal, refuses if the role does not exist yet (pointing at
 `apply-admin` instead of reporting a confusing typo), and requires a typed confirmation
-for `corpus-admin`. It needs `resourcemanager.projects.setIamPolicy`, which a
+for `admin`. It needs `resourcemanager.projects.setIamPolicy`, which a
 `projectIamAdmin` holder or Owner already has — no elevation.
 
 **It binds a role to an identity that already exists; it never creates one.** There is no
@@ -212,23 +212,23 @@ file placement.
 
 | Role | For | Adds |
 |---|---|---|
-| `tfaContributor` | anyone running the app or an evaluation locally | query datastores and call the model — read only |
-| `tfaCorpusMaintainer` | whoever provisions scratch artifacts | create buckets/datastores/apps, upload, promote |
-| `tfaCorpusAdmin` | granted for a task, then removed | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
+| `tfaReadOnly` | anyone running the app or an evaluation locally | query datastores and call the model — read only |
+| `tfaPowerUser` | whoever provisions scratch artifacts | create buckets/datastores/apps, upload, promote |
+| `tfaAdmin` | granted for a task, then removed | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
 | `tfaReaper` | the reaper's service account, no humans | *(not layered)* delete buckets, datastores and apps |
 
-**The three human roles are layers, not bundles.** `tfaContributor` is the base every
-person holds; the other two carry only what they add on top of it. A maintainer holds two
-roles, and reads the corpus through the contributor one. IAM allow policies are additive,
+**The three human roles are layers, not bundles.** `tfaReadOnly` is the base every
+person holds; the other two carry only what they add on top of it. A power user holds two
+roles, and reads the corpus through the read-only one. IAM allow policies are additive,
 so the effective set is the union, and `mise run //deployment:grant` binds the whole stack
-in one command — `--role corpus-maintainer` grants both.
+in one command — `--role power-user` grants both.
 
-The layering is there for `tfaCorpusAdmin`, which is meant to be held briefly and handed
+The layering is there for `tfaAdmin`, which is meant to be held briefly and handed
 back. Peeling off one layer returns someone to ordinary access; revoking a self-contained
 superset would strip their day-to-day permissions with it, and a revoke that breaks
 somebody's laptop is a revoke that gets postponed. So `--revoke` removes only the layer
 named, and `--expires` time-bounds only that layer, leaving the base permanent. That also
-means a bare `--role contributor --revoke` is not full offboarding on its own for someone
+means a bare `--role read-only --revoke` is not full offboarding on its own for someone
 who was also granted a higher layer — it leaves that layer bound. Fully offboarding them
 takes one revoke per layer they hold, highest first (see the root
 [README](../README.md#3-nothing-role-assignment-stays-manual-on-purpose)).
@@ -236,17 +236,17 @@ takes one revoke per layer they hold, highest first (see the root
 `tfaReaper` is the exception and is complete on its own. It belongs to a service account
 holding nothing else, and it must not inherit permissions shaped for people.
 
-**The split is drawn at destruction, not at convenience.** A corpus maintainer can create
+**The split is drawn at destruction, not at convenience.** A power user can create
 anything and promote artifacts but cannot delete directly — no role here grants
 `storage.objects.delete` or `storage.buckets.delete` to a human. So the only identity that
 can routinely remove a live corpus is a scheduled job whose behaviour is in this repository
 and gated by the reference veto. That is worth more than the convenience of a single role.
 
-**That line is narrower than it sounds.** `tfaCorpusMaintainer`, `tfaReaper` and
-`tfaCorpusAdmin` all hold `storage.buckets.update` at project scope, which can add a
+**That line is narrower than it sounds.** `tfaPowerUser`, `tfaReaper` and
+`tfaAdmin` all hold `storage.buckets.update` at project scope, which can add a
 bucket lifecycle rule that deletes its objects immediately — functionally equivalent to
 the delete permission each role deliberately withholds, and not limited to the corpus
-buckets any of them is meant to touch (`tfaCorpusMaintainer`'s `storage.objects.get` has
+buckets any of them is meant to touch (`tfaPowerUser`'s `storage.objects.get` has
 the same project-wide reach, and would read OpenTofu state). A *positive* resource
 condition can't close this: these roles mix `storage.*` with `discoveryengine.*`
 permissions, and scoping the binding to "corpus buckets only" would need a bucket-naming
@@ -277,15 +277,15 @@ narrows the question to whether Discovery Engine leaves both attributes unevalua
 `resource.service` errors *and* the `resource.name` comparison errors or is `false`. This
 has not been checked against live GCP.
 
-**TODO (@lee-coates):** verify the `tfaCorpusMaintainer` exclude condition end to end —
+**TODO (@lee-coates):** verify the `tfaPowerUser` exclude condition end to end —
 grant the role to a test principal (`mise run //deployment:grant <test-principal>
---role corpus-maintainer`) and run `uv run python -m scripts.vertex_ai_list_datastores`
+--role power-user`) and run `uv run python -m scripts.vertex_ai_list_datastores`
 against it. That command needs `discoveryengine.dataStores.list`, which only
-`tfaCorpusMaintainer` carries (`roles.tf:134`), so it only succeeds if the conditional
+`tfaPowerUser` carries (`roles.tf:134`), so it only succeeds if the conditional
 binding truly grants discoveryengine access — unlike `create-datastore-gcs --dry-run`
 (returns before any API call, `create_datastore_gcs.py:225-227`) or `vertex_ai_search`
 (needs only `discoveryengine.servingConfigs.search`, already unconditional in
-`tfaContributor`), neither of which exercises the condition at all. This is a one-time
+`tfaReadOnly`), neither of which exercises the condition at all. This is a one-time
 check blocked on holding grant-capable permissions; revoke the test grant afterward.
 
 What remains open is a *promoted production* corpus bucket: no such bucket has a name
@@ -293,7 +293,7 @@ committed anywhere in this repository yet, so there is nothing yet to name in an
 condition for it either. See the matching comments in `roles.tf` for where that stands
 per role, and revisit once the environment-pointer files land.
 
-`tfaCorpusAdmin` is consequently **the most dangerous role in the project — more dangerous
+`tfaAdmin` is consequently **the most dangerous role in the project — more dangerous
 than the reaper's.** That inverts the usual assumption and is worth stating plainly: the
 reaper cannot delete a referenced artifact, because the veto is in its code and the code is
 reviewed. A human with the same permissions has no such constraint. Prefer fixing the
@@ -305,7 +305,7 @@ reaper to granting this; most manual deletions are evidence of a gap in its pred
 
 ## Groups: the intended end state, and the narrow reason for it
 
-`contributor_group` and `corpus_maintainer_group` accept a `group:` principal and bind it
+`read_only_group` and `power_user_group` accept a `group:` principal and bind it
 when set. They default to `null`, and by default this module binds no humans at all.
 
 The argument for adopting groups is **not** convenience — hand assignment is already one
@@ -318,7 +318,7 @@ from "can take over the project."
 A group address is not PII, so setting these variables does not conflict with section 1.
 Create the groups at groups.google.com — a Workspace domain is not required, which matters
 because contributors use personal accounts — and set **Who can join** to *Only invited
-users*, since a joinable group holding `tfaCorpusMaintainer` is a self-service path into
+users*, since a joinable group holding `tfaPowerUser` is a self-service path into
 the project.
 
 Adoption is purely additive: create the group, populate it, set the variable, then remove

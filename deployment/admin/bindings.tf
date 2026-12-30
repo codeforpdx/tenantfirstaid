@@ -59,20 +59,20 @@ locals {
 # variables.tf for why that is the default and why it is safe. A count guard rather than
 # a shape change: the plan reserves its objection to conditionals for environments that
 # differ in architecture, not for a feature that is genuinely optional.
-resource "google_project_iam_member" "contributor" {
-  count = var.contributor_group == null ? 0 : 1
+resource "google_project_iam_member" "read_only" {
+  count = var.read_only_group == null ? 0 : 1
 
   project = var.project_id
-  role    = google_project_iam_custom_role.contributor.id
-  member  = var.contributor_group
+  role    = google_project_iam_custom_role.read_only.id
+  member  = var.read_only_group
 }
 
-resource "google_project_iam_member" "corpus_maintainer" {
-  count = var.corpus_maintainer_group == null ? 0 : 1
+resource "google_project_iam_member" "power_user" {
+  count = var.power_user_group == null ? 0 : 1
 
   project = var.project_id
-  role    = google_project_iam_custom_role.corpus_maintainer.id
-  member  = var.corpus_maintainer_group
+  role    = google_project_iam_custom_role.power_user.id
+  member  = var.power_user_group
 
   condition {
     title       = local.exclude_state_bucket_condition.title
@@ -98,11 +98,11 @@ resource "google_project_iam_member" "reaper" {
 # serving, so widening it should take a deliberate act per person rather than a
 # membership change someone else can make. Not because the list is reviewable -- it is
 # not; terraform.tfvars is gitignored and must stay so, since this repository is public.
-resource "google_project_iam_member" "corpus_admin" {
-  for_each = toset(var.corpus_admin_members)
+resource "google_project_iam_member" "admin" {
+  for_each = toset(var.admin_members)
 
   project = var.project_id
-  role    = google_project_iam_custom_role.corpus_admin.id
+  role    = google_project_iam_custom_role.admin.id
   member  = each.value
 
   condition {

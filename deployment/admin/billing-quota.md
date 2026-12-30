@@ -68,7 +68,7 @@ not on search, and not on anything the app or a contributor exercises.
 **So quota is not a per-persona control.** A quota preference on `tenantfirstaid` throttles
 the production droplet, staging, evaluations and contributors indiscriminately, and
 production would feel it first. That is the finding that matters: it rules out "give
-`tfaContributor` a spending limit" as a shape, because IAM roles are not billing boundaries
+`tfaReadOnly` a spending limit" as a shape, because IAM roles are not billing boundaries
 and quotas are not principal-scoped.
 
 ### The one dimension worth building on
@@ -103,7 +103,7 @@ Google-published, not project-hosted — so the project in that path is purely t
 quota consumer, and contributors could bill their own sandbox. Search cannot move, because
 the datastore is a resource that lives in `tenantfirstaid`.
 
-That split would remove `aiplatform.endpoints.predict` from `tfaContributor` entirely: the
+That split would remove `aiplatform.endpoints.predict` from `tfaReadOnly` entirely: the
 one permission with unbounded cost attached would no longer be granted on the shared
 project at all. It needs a code change first — `GOOGLE_CLOUD_PROJECT` currently feeds both
 the retriever's `project_id` and the LLM's `project`, so they cannot be pointed at

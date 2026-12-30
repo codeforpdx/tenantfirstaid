@@ -177,24 +177,24 @@ a broad predefined one. Ask in the Discord channel, as before. Once `admin/` is 
     mise run //backend:whoami                             # -> user:someone@gmail.com
 
     # the admin pastes it verbatim:
-    mise run //deployment:grant user:someone@gmail.com                     # tfaContributor
-    mise run //deployment:grant user:someone@gmail.com --role corpus-maintainer
+    mise run //deployment:grant user:someone@gmail.com                     # tfaReadOnly
+    mise run //deployment:grant user:someone@gmail.com --role power-user
     mise run //deployment:grant user:someone@gmail.com --expires 90        # lapses on its own
-    mise run //deployment:grant user:someone@gmail.com --revoke            # removes tfaContributor only
+    mise run //deployment:grant user:someone@gmail.com --revoke            # removes tfaReadOnly only
     mise run //deployment:list-access                                      # who holds what
 
-The roles are layers, so the maintainer line above grants `tfaContributor` alongside
-`tfaCorpusMaintainer`. `tfaCorpusAdmin` is the one meant to be handed back, so grant it for
+The roles are layers, so the power-user line above grants `tfaReadOnly` alongside
+`tfaPowerUser`. `tfaAdmin` is the one meant to be handed back, so grant it for
 a task and let it lapse; the base layer underneath stays, and a revoke removes only the
 layer named:
 
-    mise run //deployment:grant user:someone@gmail.com --role corpus-admin --expires 1
-    mise run //deployment:grant user:someone@gmail.com --role corpus-admin --revoke
+    mise run //deployment:grant user:someone@gmail.com --role admin --expires 1
+    mise run //deployment:grant user:someone@gmail.com --role admin --revoke
 
-Because a revoke removes only the layer named by `--role` (contributor, if omitted), fully
+Because a revoke removes only the layer named by `--role` (read-only, if omitted), fully
 offboarding someone holding a higher layer takes one revoke per layer they were granted,
-highest first — `--role corpus-maintainer --revoke` before the bare `--revoke` above — not
-the single bare `--revoke` alone, which would leave `tfaCorpusMaintainer` still bound.
+highest first — `--role power-user --revoke` before the bare `--revoke` above — not
+the single bare `--revoke` alone, which would leave `tfaPowerUser` still bound.
 
 The contributor reports their own identity rather than the admin being told an address:
 it proves control of the credential GCP will authenticate, and removes the chance to

@@ -18,8 +18,8 @@ variable "project_id" {
 # The roles are the durable, reviewable artifact; who holds them is not. Membership is
 # assigned by hand by the project admin, the same way it has always been done here, and
 # the only change is that the grant now names a custom role instead of a broad predefined
-# one. That is the whole point of the module: "what can a contributor do?" becomes
-# answerable from roles.tf, without the repository having to know who the contributors
+# one. That is the whole point of the module: "what can a read-only user do?" becomes
+# answerable from roles.tf, without the repository having to know who the read-only users
 # are.
 #
 # This is safe only because bindings.tf uses google_project_iam_member, which is additive
@@ -33,11 +33,11 @@ variable "project_id" {
 # add a member. Adopting groups later is purely additive: create the group, add the
 # members, set the variable, remove the hand-made bindings.
 
-variable "contributor_group" {
+variable "read_only_group" {
   description = <<-EOT
     Google Group granted read-only access: run the app and evaluations locally.
 
-    Optional. Null means this module binds nobody to the contributor role and the
+    Optional. Null means this module binds nobody to the read-only role and the
     project admin assigns it by hand. A group -- never a list of individuals -- so that
     onboarding is a membership change rather than an infrastructure PR, and so that no
     personal address is ever an input to this configuration. Groups created at
@@ -48,32 +48,32 @@ variable "contributor_group" {
   default     = null
 
   validation {
-    condition     = var.contributor_group == null || startswith(coalesce(var.contributor_group, "group:"), "group:")
-    error_message = "Must be a group principal, e.g. group:tfa-contributors@example.com, or null to assign the role by hand. Individuals are never bound here: this repository is public."
+    condition     = var.read_only_group == null || startswith(coalesce(var.read_only_group, "group:"), "group:")
+    error_message = "Must be a group principal, e.g. group:tfa-read-only@example.com, or null to assign the role by hand. Individuals are never bound here: this repository is public."
   }
 }
 
-variable "corpus_maintainer_group" {
+variable "power_user_group" {
   description = <<-EOT
     Google Group allowed to build corpus artifacts: create and promote, never delete.
 
-    Optional, on the same terms as contributor_group.
+    Optional, on the same terms as read_only_group.
   EOT
   type        = string
   default     = null
 
   validation {
-    condition     = var.corpus_maintainer_group == null || startswith(coalesce(var.corpus_maintainer_group, "group:"), "group:")
-    error_message = "Must be a group principal, e.g. group:tfa-corpus-maintainers@example.com, or null to assign the role by hand."
+    condition     = var.power_user_group == null || startswith(coalesce(var.power_user_group, "group:"), "group:")
+    error_message = "Must be a group principal, e.g. group:tfa-power-users@example.com, or null to assign the role by hand."
   }
 }
 
-variable "corpus_admin_members" {
+variable "admin_members" {
   description = <<-EOT
     Principals allowed to delete corpus artifacts by hand, including promoted ones.
 
     Optional, and empty by default. Setting it is not the recommended route: prefer a
-    grant made with `mise run //deployment:grant --role corpus-admin`, which leaves no
+    grant made with `mise run //deployment:grant --role admin`, which leaves no
     address on disk at all.
 
     Membership of this role is not reviewable through git and cannot be made so.
@@ -90,7 +90,7 @@ variable "corpus_admin_members" {
   default     = []
 
   validation {
-    condition     = alltrue([for m in var.corpus_admin_members : can(regex("^(user|group|serviceAccount):.+@", m))])
+    condition     = alltrue([for m in var.admin_members : can(regex("^(user|group|serviceAccount):.+@", m))])
     error_message = "Each entry must be a user:, group: or serviceAccount: principal with an email address, e.g. user:you@example.com. This role can delete a promoted corpus, so a typo or a bare allUsers/allAuthenticatedUsers value must fail here rather than either erroring deep in a provider call or granting public access."
   }
 }

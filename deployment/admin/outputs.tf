@@ -13,9 +13,9 @@ output "reaper_service_account_email" {
 output "custom_role_ids" {
   description = "The four custom roles, for reference when granting access by hand."
   value = {
-    contributor       = google_project_iam_custom_role.contributor.id
-    corpus_maintainer = google_project_iam_custom_role.corpus_maintainer.id
-    reaper            = google_project_iam_custom_role.reaper.id
-    corpus_admin      = google_project_iam_custom_role.corpus_admin.id
+    read_only  = google_project_iam_custom_role.read_only.id
+    power_user = google_project_iam_custom_role.power_user.id
+    reaper     = google_project_iam_custom_role.reaper.id
+    admin      = google_project_iam_custom_role.admin.id
   }
 }
