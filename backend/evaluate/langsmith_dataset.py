@@ -41,28 +41,28 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar, cast
 
-import jsonschema
-from langchain_core.prompts import (
+lazy import jsonschema
+lazy from langchain_core.prompts import (
     ChatPromptTemplate,
     PromptTemplate,
     SystemMessagePromptTemplate,
 )
-from langchain_core.runnables import RunnableSequence
-from langsmith import Client
-from langsmith import utils as langsmith_utils
-from langsmith.schemas import TracerSessionResult
-from langsmith.types import Run, RunSelectField, TraceListRunsResponse
+lazy from langchain_core.runnables import RunnableSequence
+lazy from langsmith import Client
+lazy from langsmith import utils as langsmith_utils
+lazy from langsmith.schemas import TracerSessionResult
+lazy from langsmith.types import Run, RunSelectField, TraceListRunsResponse
 
-from evaluate import tracing
-from evaluate.eval_history import (
+lazy from evaluate import tracing
+lazy from evaluate.eval_history import (
     HISTORY_DIR,  # used in cmd_history_baseline for the full entry listing
     append_section,
     find_baseline,
     find_entry,
     parse_frontmatter,
 )
-from evaluate.langsmith_runs import RETENTION_DAYS, query_runs, read_project
-from evaluate.results_display import ScenarioResult, print_consistency_stats
+lazy from evaluate.langsmith_runs import RETENTION_DAYS, query_runs, read_project
+lazy from evaluate.results_display import ScenarioResult, print_consistency_stats
 
 EVALUATE_DIR = Path(__file__).parent
 DEFAULT_SCHEMA = EVALUATE_DIR / "langsmith_example_schema.json"

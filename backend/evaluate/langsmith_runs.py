@@ -4,9 +4,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Final
 
-from langsmith import Client
-from langsmith.schemas import TracerSession, TracerSessionResult
-from langsmith.types import Run, RunQueryV2Params, RunSelectField
+lazy from langsmith import Client
+lazy from langsmith.schemas import TracerSession, TracerSessionResult
+lazy from langsmith.types import Run, RunQueryV2Params, RunSelectField
 
 # Markdown export limit and fallback for projects without a creation timestamp.
 RETENTION_DAYS: Final = 14

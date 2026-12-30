@@ -7,12 +7,12 @@ automated quality evaluation.
 import argparse
 from typing import Any, Dict, List, Optional
 
-from langchain_core.messages import HumanMessage
-from langsmith import Client, evaluate
+lazy from langchain_core.messages import HumanMessage
+lazy from langsmith import Client, evaluate
 
-from evaluate import tracing
-from evaluate.eval_history import write_run_entry
-from evaluate.langsmith_evaluators import (
+lazy from evaluate import tracing
+lazy from evaluate.eval_history import write_run_entry
+lazy from evaluate.langsmith_evaluators import (
     # citation_accuracy_evaluator,
     # citation_format_evaluator,
     # completeness_evaluator,
@@ -21,11 +21,11 @@ from evaluate.langsmith_evaluators import (
     tone_evaluator,
     # tool_usage_evaluator,
 )
-from evaluate.results_display import ScenarioResult, print_consistency_stats
-from tenantfirstaid.config import SINGLETON
-from tenantfirstaid.langchain_chat_manager import LangChainChatManager
-from tenantfirstaid.location import OregonCity, UsaState
-from tenantfirstaid.logger import configure_logging
+lazy from evaluate.results_display import ScenarioResult, print_consistency_stats
+lazy from tenantfirstaid.config import SINGLETON
+lazy from tenantfirstaid.langchain_chat_manager import LangChainChatManager
+lazy from tenantfirstaid.location import OregonCity, UsaState
+lazy from tenantfirstaid.logger import configure_logging
 
 
 def agent_wrapper(inputs) -> Dict[str, str]:

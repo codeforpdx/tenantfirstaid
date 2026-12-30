@@ -8,7 +8,7 @@ evaluation module require a project, credentials and a model it never uses.
 from dataclasses import dataclass
 from typing import Optional
 
-from tenantfirstaid.google_auth import load_env_file
+lazy from tenantfirstaid.google_auth import load_env_file
 
 
 @dataclass(frozen=True)
