@@ -93,8 +93,8 @@ mise run //deployment:grant you@example.com --role read-only
 # Someone who will be building corpora.
 mise run //deployment:grant you@example.com --role power-user
 
-# Break glass, for a task, lapsing after a week.
-mise run //deployment:grant you@example.com --role corpus-janitor --expires 7
+# Break glass, for one task. Lapses after a day unless --expires says otherwise.
+mise run //deployment:grant you@example.com --role corpus-janitor
 ```
 
 `--role power-user` binds the whole stack, so there is no need to ask for
@@ -102,12 +102,12 @@ mise run //deployment:grant you@example.com --role corpus-janitor --expires 7
 holds what.
 
 ::: {.callout-important title="Access expires, and is renewed by granting again"}
-Every grant lasts 365 days unless `--expires` says otherwise, and every role in
-the stack gets the same date. To renew, the admin runs the same command again.
+A grant lasts 365 days, or 1 day for `tfaCorpusJanitor`, unless `--expires` says
+otherwise. To renew, the admin runs the same command again.
 `list-access` marks rows that have expired or will within 30 days; there is no
 automatic reminder.
 
-A shorter grant never cuts into a longer one already held, so a week of `corpus-janitor`
+A shorter grant never cuts into a longer one already held, so a day of `corpus-janitor`
 leaves your ordinary access as it was. `--revoke` removes only the layer you name.
 :::
 

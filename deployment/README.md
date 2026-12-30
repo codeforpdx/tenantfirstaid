@@ -182,16 +182,17 @@ a broad predefined one. Ask in the Discord channel, as before. Once `admin/` is 
     mise run //deployment:grant user:someone@gmail.com --revoke            # removes tfaReadOnly only
     mise run //deployment:list-access                                      # who holds what
 
-Grants expire after 365 days unless `--expires` says otherwise (`never` is allowed), and
+Grants expire after 365 days (1 day for `tfaCorpusJanitor`) unless `--expires` says
+otherwise (`never` is allowed), and
 running the same grant again renews one. See
 [Expiring grants](admin/README.md#expiring-grants).
 
 The roles are layers, so the power-user line above grants `tfaReadOnly` alongside
 `tfaPowerUser`. `tfaCorpusJanitor` is the one meant to be handed back, so grant it for
-a task with a short lifetime. A base layer already held for longer keeps its date, and a
+a task and revoke it afterwards; it lapses after a day otherwise. A base layer already held for longer keeps its date, and a
 revoke removes only the layer named:
 
-    mise run //deployment:grant user:someone@gmail.com --role corpus-janitor --expires 1
+    mise run //deployment:grant user:someone@gmail.com --role corpus-janitor
     mise run //deployment:grant user:someone@gmail.com --role corpus-janitor --revoke
 
 Because a revoke removes only the layer named by `--role` (read-only, if omitted), fully

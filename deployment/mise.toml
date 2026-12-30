@@ -332,7 +332,7 @@ usage = '''
 arg "<principal>" help="An EXISTING Google account, e.g. someone@gmail.com. This binds a role to an identity; it never creates one. A bare address is treated as a user."
 flag "--role <role>" help="read-only (default), power-user, or corpus-janitor." default="read-only"
 flag "--revoke" help="Remove the binding instead of adding it. Offboarding."
-flag "--expires <days>" help="Lifetime of every role granted, in days (default 365), or never. Running the grant again renews it." default="365"
+flag "--expires <days>" help="Lifetime of every role granted, in days, or never. Default: 365, but 1 for tfaCorpusJanitor. Running the grant again renews it."
 flag "--dry-run" help="Print the change without making it."
 '''
 run = '''
@@ -463,16 +463,29 @@ fi
 
 # Grants expire unless the caller says otherwise, so that someone who leaves loses access
 # without anybody having to remember to revoke it. A revoke ignores --expires.
+# tfaCorpusJanitor is granted for one task, so unless --expires is given it lapses after a
+# day. The base roles bound alongside it keep the usual year.
 expires="${usage_expires:-365}"
+janitor_expires="${usage_expires:-1}"
+janitor_expiry=""
 if [ -z "${usage_revoke:-}" ] && [ "$expires" != "never" ]; then
   case "$expires" in
     ''|*[!0-9]*) echo "--expires takes a whole number of days, or never." >&2; exit 1 ;;
   esac
   # python3 rather than `date -u -d`, which is GNU-only and fails on macOS.
-  expiry=$(python3 -c "import datetime,sys
+  days_from_now() {
+    python3 -c "import datetime,sys
 print((datetime.datetime.now(datetime.timezone.utc)
-       + datetime.timedelta(days=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%SZ'))" "$expires")
-  echo "$verb $target_role_ids $preposition $member, expiring $expiry"
+       + datetime.timedelta(days=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%SZ'))" "$1"
+  }
+  expiry=$(days_from_now "$expires")
+  janitor_expiry=$(days_from_now "$janitor_expires")
+  for role_id in $target_role_ids; do
+    case "$role_id" in
+      tfaCorpusJanitor) echo "$verb $role_id $preposition $member, expiring $janitor_expiry" ;;
+      *)                echo "$verb $role_id $preposition $member, expiring $expiry" ;;
+    esac
+  done
   echo "  a later expiry already held still applies; to shorten access, revoke first."
 elif [ -z "${usage_revoke:-}" ]; then
   echo "$verb $target_role_ids $preposition $member, with no expiry"
@@ -491,7 +504,7 @@ fi
 if [ "$named_role_id" = "tfaCorpusJanitor" ] && [ -z "${usage_revoke:-}" ]; then
   echo ""
   echo "tfaCorpusJanitor can permanently delete the corpus production is serving."
-  echo "Grant it for a task and revoke it afterwards. Type 'grant' to continue:"
+  echo "Grant it for a task and revoke it afterwards; it lapses after a day unless --expires says otherwise. Type 'grant' to continue:"
   # Not plain `read -r confirm`: mise does not connect a task's stdin to the terminal
   # unless the task is `raw = true`, which this one is not (raw disables the concurrent,
   # prefixed output every other task in this file relies on). Without a real stdin, read
@@ -526,9 +539,9 @@ fi
 # already holds -- no elevation, unlike apply-admin. Anyone who cannot run this should not
 # be onboarding people.
 for role_id in $target_role_ids; do
-  # Every layer gets the same expiry, base roles included, so that one command renews
-  # the whole stack and nothing is left behind when it lapses. Adding a binding never
-  # shortens access: a base role already held for longer keeps its later date.
+  # Every layer expires, base roles included, so that one command renews the whole stack
+  # and nothing is left behind when it lapses. Adding a binding never shortens access: a
+  # base role already held for longer keeps its later date.
   #
   # tfaPowerUser and tfaCorpusJanitor additionally always carry the exclude-state-
   # bucket condition, expiry or not -- these are the two roles that mix storage.* with
@@ -536,17 +549,21 @@ for role_id in $target_role_ids; do
   # the note above $exclude_state_bucket for why an exclude, rather than an allow, is the
   # safe shape here.
   role_condition_arg="$condition_arg"
+  role_expiry="$expiry"
+  if [ "$role_id" = "tfaCorpusJanitor" ]; then
+    role_expiry="$janitor_expiry"
+  fi
   if [ -z "${usage_revoke:-}" ]; then
     case "$role_id" in
       tfaPowerUser|tfaCorpusJanitor) storage_condition="$exclude_state_bucket" ;;
       *)                                  storage_condition="" ;;
     esac
-    if [ -n "$expiry" ]; then
+    if [ -n "$role_expiry" ]; then
       # No commas in the expression: gcloud splits --condition on them.
       if [ -n "$storage_condition" ]; then
-        role_condition_arg="--condition=title=tfa grant expiry,description=Lapses unless renewed; also withholds storage permissions from the OpenTofu state bucket.,expression=($storage_condition) && (request.time < timestamp(\"$expiry\"))"
+        role_condition_arg="--condition=title=tfa grant expiry,description=Lapses unless renewed; also withholds storage permissions from the OpenTofu state bucket.,expression=($storage_condition) && (request.time < timestamp(\"$role_expiry\"))"
       else
-        role_condition_arg="--condition=title=tfa grant expiry,description=Lapses unless renewed,expression=request.time < timestamp(\"$expiry\")"
+        role_condition_arg="--condition=title=tfa grant expiry,description=Lapses unless renewed,expression=request.time < timestamp(\"$role_expiry\")"
       fi
     elif [ -n "$storage_condition" ]; then
       role_condition_arg="--condition=title=tfa exclude state bucket,description=Withholds this role's storage permissions from the OpenTofu state bucket. Its discoveryengine permissions are unaffected.,expression=$storage_condition"

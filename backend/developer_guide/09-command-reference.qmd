@@ -135,6 +135,7 @@ needs project-admin rights; `list-access` is read-only and needs only
 
 ::: {.callout-note title="`grant` binds the whole stack"}
 The roles are layers, so `--role power-user` binds `tfaReadOnly` *and*
-`tfaPowerUser`. `--revoke` and `--expires` apply only to the top layer, so
-a lapsed break-glass grant drops back to ordinary access rather than to nothing.
+`tfaPowerUser`. `--revoke` removes only the top layer. `tfaCorpusJanitor` lapses
+after a day by default while `tfaReadOnly` lasts a year, so a lapsed break-glass
+grant drops back to ordinary access rather than to nothing.
 :::

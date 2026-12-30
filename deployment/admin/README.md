@@ -110,9 +110,10 @@ verification is delegated to it rather than reimplemented beside it.
 
 ### Expiring grants
 
-Every grant expires after 365 days unless `--expires` says otherwise, so someone who has
+Every grant expires unless `--expires never` is given, so someone who has
 moved on loses access without anybody having to remember to revoke it. The binding carries
-a `request.time` condition, and every role in the stack gets the same date.
+a `request.time` condition. The default is 365 days, and 1 day for `tfaCorpusJanitor`, which
+is granted for one task. An explicit `--expires` applies to every role in the stack.
 
 **Renewing is the same command again.** It adds a binding with a later date, and access
 lasts until the latest one. It therefore cannot shorten access: revoke first, then grant
@@ -214,7 +215,7 @@ its own deploy-time permissions.
 |---|---|---|
 | `tfaReadOnly` | anyone running the app or an evaluation locally | query datastores and call the model — read only |
 | `tfaPowerUser` | whoever provisions scratch artifacts | create buckets/datastores/apps, upload; promote *(planned)* |
-| `tfaCorpusJanitor` | granted for a task, then removed | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
+| `tfaCorpusJanitor` | granted for one task, then removed; lapses after a day by default | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
 
 **The three roles are layers, not bundles.** `tfaReadOnly` is the base every
 person holds; the other two carry only what they add on top of it. A power user holds two
