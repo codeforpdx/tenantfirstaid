@@ -304,8 +304,8 @@ more, they grant it to themselves for a short time and remove it afterwards, as
 | To do this | Project IAM Admin or Organization Administrator | Owner |
 |---|---|---|
 | Grant and revoke the `tfa*` roles | Directly | Directly |
-| Apply `deployment/admin/` | With `apply-admin --elevate` | Directly |
 | Delete or restore corpus artifacts | After granting itself `tfaCorpusJanitor` | Directly |
+| Apply `deployment/admin/` | With `apply-admin --elevate` | Directly |
 | Read audit logs | After granting itself `roles/logging.viewer` | Directly |
 | Delete the project | After granting itself a role that allows it | Directly |
 | Manage the billing account | Not from the project: billing roles are set on the billing account | Same |
