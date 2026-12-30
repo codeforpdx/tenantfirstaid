@@ -163,6 +163,23 @@ jobs:
           path: frontend/dist
           retention-days: 1
 
+  # Nothing else in CI builds these images. The frontend build also generates the assets,
+  # so it exercises the Python setup in frontend/Dockerfile.
+  docker-build:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the frontend image
+        run: docker build -f frontend/Dockerfile --target production .
+
+      - name: Build the backend image
+        run: docker build --target runtime backend
+
   lighthouse:
     runs-on: ubuntu-latest
     needs: frontend-build
