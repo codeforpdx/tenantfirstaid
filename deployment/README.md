@@ -24,19 +24,20 @@ Derived from the API calls the scripts actually make, not guessed. They are list
 per tool rather than as one union, so each can be granted its own minimum — the
 reaper is the only one that needs to delete anything. The custom roles in
 [`admin/roles.tf`](admin/roles.tf) are built from this table. The artifact-lifecycle
-commands (`list-artifacts` through `undelete-bucket`) arrive with the ephemeral
-corpus-generation tooling; their rows are here so the roles are defined once, up front.
+commands marked *(planned)* do not exist yet: they belong to the ephemeral
+corpus-generation tooling, along with leases and promotion. Their rows are here so the
+roles are defined once, up front.
 
 | Tool | Permissions |
 |------|-------------|
-| `mise run list-artifacts` | `storage.buckets.list` alone for the inventory; `storage.objects.get` adds each artifact's datastores, and `discoveryengine.dataStores.list` adds the ones belonging to no artifact. It degrades rather than failing, so the first is the only requirement. |
-| `mise run promote-artifact` | `storage.buckets.get`, `storage.buckets.update` |
+| `mise run list-artifacts` *(planned)* | `storage.buckets.list` alone for the inventory; `storage.objects.get` adds each artifact's datastores, and `discoveryengine.dataStores.list` adds the ones belonging to no artifact. It degrades rather than failing, so the first is the only requirement. |
+| `mise run promote-artifact` *(planned)* | `storage.buckets.get`, `storage.buckets.update` |
 | `mise run upload-to-gcs` | `storage.buckets.create`, `storage.objects.create` |
 | `mise run create-datastore-gcs` | `discoveryengine.dataStores.create`, `discoveryengine.documents.import`, `storage.buckets.get`, `storage.objects.create` |
 | `mise run create-app-gcs` | `discoveryengine.dataStores.get`, `discoveryengine.engines.create` |
-| `mise run reap-artifacts` | all of the above reads, plus `storage.buckets.delete`, `storage.objects.delete`, `discoveryengine.dataStores.delete`, `discoveryengine.engines.list`, `discoveryengine.engines.delete` |
-| `mise run delete-artifact` | everything `reap-artifacts` needs. It exists for what the reaper cannot reach, not for anything it cannot do. |
-| `mise run undelete-bucket` | `storage.buckets.list`, `storage.buckets.restore`, `storage.objects.restore` |
+| `mise run reap-artifacts` *(planned)* | all of the above reads, plus `storage.buckets.delete`, `storage.objects.delete`, `discoveryengine.dataStores.delete`, `discoveryengine.engines.list`, `discoveryengine.engines.delete` |
+| `mise run delete-artifact` *(planned)* | everything `reap-artifacts` needs. It exists for what the reaper cannot reach, not for anything it cannot do. |
+| `mise run undelete-bucket` *(planned)* | `storage.buckets.list`, `storage.buckets.restore`, `storage.objects.restore` |
 
 Each command prints its own list when it hits a `403`, so a contributor learns what
 is missing without reading this file first.

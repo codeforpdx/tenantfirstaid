@@ -55,7 +55,7 @@ variable "read_only_group" {
 
 variable "power_user_group" {
   description = <<-EOT
-    Google Group allowed to build corpus artifacts: create and promote, never delete.
+    Google Group allowed to build corpus artifacts: create, and later promote, never delete.
 
     Optional, on the same terms as read_only_group.
   EOT

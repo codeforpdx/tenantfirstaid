@@ -1,3 +1,6 @@
+# Planned, not yet in this repository: `list-artifacts`, TTL leases, bucket manifests and
+# promotion. Comments below that mention them say why a permission is granted up front.
+#
 # Custom roles rather than predefined ones. roles/storage.admin and
 # roles/discoveryengine.editor are far broader than any persona here needs, and
 # neither can express "create but never delete" -- which is the whole point of the
@@ -56,7 +59,7 @@ resource "google_project_iam_custom_role" "read_only" {
     # USER_PROJECT_DENIED before reaching the API being called. Service accounts
     # self-attribute and never need it, which is why it is easy to miss.
     "serviceusage.services.use",
-    # See the corpus inventory: `list-artifacts`. Buckets and their labels only --
+    # See the corpus inventory: `list-artifacts` (planned). Buckets and their labels only --
     # names, owner and lease -- never object contents, so this adds no read on the
     # state bucket or on any corpus document. That distinction is why the pair is
     # split across two roles rather than granted together: reading each artifact's
@@ -79,7 +82,7 @@ resource "google_project_iam_custom_role" "read_only" {
 resource "google_project_iam_custom_role" "power_user" {
   role_id     = "tfaPowerUser"
   title       = "Tenant First Aid power user"
-  description = "Adds building and promoting corpus artifacts to tfaReadOnly. Deliberately cannot delete: that is left to the planned reaper."
+  description = "Adds building corpus artifacts to tfaReadOnly, and later promoting them. Deliberately cannot delete: that is left to the planned reaper."
   stage       = "GA"
 
   permissions = [
@@ -133,8 +136,8 @@ resource "google_project_iam_custom_role" "power_user" {
     # operation resource, so without this the role can start work it cannot watch:
     # observed 93 times in a single create-datastore/create-app run.
     "discoveryengine.operations.get",
-    # Record the artifact's manifest, and clear its TTL lease on promotion. Promotion
-    # is meant to be the one mutation this role has, and the intent is that it only
+    # Planned: record the artifact's manifest, and clear its TTL lease on promotion.
+    # Promotion is meant to be the one mutation this role has, and the intent is that it only
     # ever makes things live longer -- but the permission is project-wide and GCS
     # bucket updates are not limited to labels. storage.buckets.update is also what
     # lets a bucket's lifecycle rules, soft-delete policy, versioning and retention be
@@ -160,7 +163,7 @@ resource "google_project_iam_custom_role" "corpus_janitor" {
   # README.md; this stays within the cap.
   description = join(" ", [
     "Adds to tfaReadOnly deletion of corpus artifacts the reaper will not collect:",
-    "unleased, promoted, corrupt or orphaned. Granted for a task, then removed. Nothing in",
+    "promoted, corrupt or orphaned. Granted for a task, then removed. Nothing in",
     "IAM stops it deleting a corpus that production is serving.",
   ])
   stage = "GA"

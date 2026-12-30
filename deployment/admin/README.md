@@ -26,7 +26,7 @@ Each row is a deliberate cut. Read on for why each one is where it is.
 
 Before this module existed, access was granted by hand and the role was unnamed, so
 nobody could answer "what can a read-only user do?" — and the answer turned out to be wrong
-in both directions: a power user could not run `list-artifacts` (`storage.buckets.list`
+in both directions: a power user could not run `list-artifacts`, a command still only planned (`storage.buckets.list`
 denied) while a read-only user who only needed to query a datastore may have held far more.
 
 `roles.tf` fixes that half. Every permission in it was derived by running the tooling and
@@ -213,7 +213,7 @@ its own deploy-time permissions.
 | Role | For | Adds |
 |---|---|---|
 | `tfaReadOnly` | anyone running the app or an evaluation locally | query datastores and call the model — read only |
-| `tfaPowerUser` | whoever provisions scratch artifacts | create buckets/datastores/apps, upload, promote |
+| `tfaPowerUser` | whoever provisions scratch artifacts | create buckets/datastores/apps, upload; promote *(planned)* |
 | `tfaCorpusJanitor` | granted for a task, then removed | delete by hand, including promoted artifacts; restore a soft-deleted bucket |
 
 **The three roles are layers, not bundles.** `tfaReadOnly` is the base every
@@ -240,13 +240,13 @@ repository and repeats the same steps, which clicking through the console does n
 promoting and collecting artifacts have no script yet.
 
 **The split is drawn at destruction, not at convenience.** A power user can create
-anything and promote artifacts but cannot delete directly. Routine collection is left to
+anything, and promote artifacts once that is built, but cannot delete directly. Routine collection is left to
 the reaper, a scheduled job that is not built yet and will bring its own role. Until then,
 `tfaCorpusJanitor` is the only role here that can delete.
 
-**Why a power user can create and promote but not delete.** The two mistakes do not cost
-the same. An unwanted artifact costs storage until it is collected, and promoting the wrong
-one only makes it live longer. A deletion can take down the corpus an environment is
+**Why a power user can create but not delete.** The two mistakes do not cost
+the same. An unwanted artifact costs storage until it is collected, and the planned
+promotion can only make one live longer. A deletion can take down the corpus an environment is
 serving, and IAM cannot tell that corpus from a scratch one. It is also hard to undo:
 datastores and apps have no soft delete. Leaving out `storage.objects.delete` has a second
 effect: an upload into an artifact that already has objects fails rather than replacing
