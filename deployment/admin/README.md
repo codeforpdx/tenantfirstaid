@@ -232,6 +232,13 @@ who was also granted a higher layer — it leaves that layer bound. Fully offboa
 takes one revoke per layer they hold, highest first (see the root
 [README](../README.md#3-nothing-role-assignment-stays-manual-on-purpose)).
 
+**The roles follow the scripts, so the corpus can be managed without the Google Cloud
+console.** Building a corpus is scripted: `upload-to-gcs`, `create-datastore-gcs` and
+`create-app-gcs` in `backend/`. Each run takes its documents from a clone of this
+repository and repeats the same steps, which clicking through the console does not.
+`tfaPowerUser` is the access those scripts need. This is partial automation: listing,
+promoting and collecting artifacts have no script yet.
+
 **The split is drawn at destruction, not at convenience.** A power user can create
 anything and promote artifacts but cannot delete directly. Routine collection is left to
 the reaper, a scheduled job that is not built yet and will bring its own role. Until then,
