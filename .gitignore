@@ -100,8 +100,6 @@ crash.log
 # Saved plans (`tofu plan -out=...`) embed resource values, including sensitive ones.
 tfplan
 *.tfplan
-# Per-operator inputs, which hold identities such as the reaper's service-account email.
-# Any name, not just the conventional terraform.tfvars: --var-file accepts an arbitrary
-# path, and a PII-bearing var file under a different name must not become committable
-# just because it wasn't spelled the usual way.
+# Per-operator inputs can hold identities, and this repository is public. Any name is
+# ignored, not just the conventional terraform.tfvars.
 *.tfvars

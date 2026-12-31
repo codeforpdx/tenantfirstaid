@@ -209,7 +209,7 @@ No personal address is ever an input to the OpenTofu configuration, and
 
 **Why the roster is not managed by OpenTofu**, why `google_project_iam_member` is the only
 safe resource here, why applying this module is admin-equivalent while applying later modules
-is not, and why Google Groups remain the intended end state — all in
+is not, and what Google Groups would change — all in
 [`admin/README.md`](admin/README.md), which is the place that architecture is written down.
 
 ### Checking the bootstrap is done

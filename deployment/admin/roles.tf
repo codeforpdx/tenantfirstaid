@@ -103,8 +103,8 @@ resource "google_project_iam_custom_role" "power_user" {
     # bucket path.
     #
     # The state-bucket half of this is closed: every binding of this role carries an
-    # *exclude* condition naming the state bucket specifically (see the locals block in
-    # bindings.tf and the mirrored logic in deployment/mise.toml's grant task), which is
+    # *exclude* condition naming the state bucket specifically (see the grant task in
+    # deployment/mise.toml), which is
     # safe on a mixed role because it evaluates true -- permission granted -- for
     # anything that is not literally that one bucket, including every discoveryengine
     # call. What remains open is a *promoted production* corpus bucket: no such bucket
@@ -169,7 +169,7 @@ resource "google_project_iam_custom_role" "corpus_janitor" {
   stage = "GA"
 
   # Same root cause and same fix as tfaPowerUser's above: these
-  # storage permissions are project-wide, so every binding of this role (bindings.tf and
+  # storage permissions are project-wide, so every binding of this role (made by
   # deployment/mise.toml's grant task) excludes the OpenTofu state bucket specifically. A
   # promoted production corpus bucket is not excluded, for lack of a committed name to
   # exclude -- the one gap this role cannot close any better than tfaPowerUser can.

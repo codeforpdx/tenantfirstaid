@@ -2,8 +2,8 @@
 # resourcemanager.projects.setIamPolicy together, and no single predefined role short of
 # Owner holds both. A projectIamAdmin holder alone fails on the first
 # google_project_iam_custom_role, having created nothing -- but can still apply it via
-# `mise run //deployment:apply-admin`, which grants the missing role for the duration and
-# drops it after. See ../README.md, "Bootstrap: the parts a human does once".
+# `mise run //deployment:apply-admin`, which grants whichever of the needed roles the caller lacks
+# for the duration and drops them after. See ../README.md, "Bootstrap: the parts a human does once".
 
 terraform {
   # 1.12.16 fixes the December 2026 security advisories on the 1.12 line. This form also

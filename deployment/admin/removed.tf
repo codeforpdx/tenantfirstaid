@@ -3,6 +3,9 @@
 # without deleting them. That change imports them again. Deleting instead would block the
 # role ID from reuse for weeks, and prevent_destroy does not protect a resource whose
 # configuration is gone.
+#
+# The change that builds the reaper must delete this file. Otherwise `plan` fails with
+# "Removed resource block still exists", which `validate` does not catch.
 
 removed {
   from = google_project_iam_custom_role.reaper

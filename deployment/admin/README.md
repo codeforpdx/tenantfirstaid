@@ -1,6 +1,6 @@
 # `deployment/admin/`
 
-The IAM configuration: three custom roles, and the bindings that are safe to keep in code. Applied rarely, by a project admin, and separately from
+The IAM configuration: three custom roles. Who holds them is assigned outside OpenTofu. Applied rarely, by a project admin, and separately from
 everything else in `deployment/`.
 
 This file explains *why* it is separate, because the separation is load-bearing in three
@@ -133,7 +133,7 @@ place.
 `grant` wraps `gcloud projects add-iam-policy-binding` with the role names from this
 module, validates the principal, refuses if the role does not exist yet (pointing at
 `apply-admin` instead of reporting a confusing typo), and requires a typed confirmation
-for `admin`. It needs `resourcemanager.projects.setIamPolicy`, which a
+for `corpus-janitor`. It needs `resourcemanager.projects.setIamPolicy`, which a
 `projectIamAdmin` holder or Owner already has — no elevation.
 
 **It binds a role to an identity that already exists; it never creates one.** There is no
@@ -158,12 +158,26 @@ Until that passes, treat the grant as unverified.
 
 ## 2. Additive bindings, or hand assignment and IaC cannot coexist
 
-`bindings.tf` uses `google_project_iam_member` — never `_binding`, never `_policy`.
+This module has no IAM bindings. Any added to it must use `google_project_iam_member` —
+never `_binding`, never `_policy`.
 
 All three resources exist and look interchangeable:
 
 | Resource | Authoritative over | Effect on a hand-made grant |
 |---|---|---|
+| `google_project_iam_policy` | the entire project policy | **deletes every binding not in this file** |
+| `google_project_iam_binding` | one role | **evicts every other member of that role** |
+| `google_project_iam_member` | one (role, member) pair | leaves everything else alone |
+
+This project's IAM was set up by hand and has never been under IaC, so either of the first
+two would destroy access on the first apply. `_member` is the only safe choice.
+
+That is not merely a migration concern that expires once things settle. **It is what makes
+section 1 possible at all.** A grant made in the console is not in Tofu state, so an apply
+neither knows nor cares about it. Hand assignment and IaC coexist by construction —
+capability managed as code, roster managed live, neither fighting the other.
+
+---|---|---|
 | `google_project_iam_policy` | the entire project policy | **deletes every binding not in this file** |
 | `google_project_iam_binding` | one role | **evicts every other member of that role** |
 | `google_project_iam_member` | one (role, member) pair | leaves everything else alone |
@@ -266,7 +280,7 @@ calls too, since their resource names never look like a GCS bucket path.
 
 The OpenTofu state bucket is closed anyway, by inverting the shape: every binding of these
 two roles carries a condition that *excludes* that one named bucket rather than
-*allowing* a class of them (see the `locals` block in `bindings.tf`, mirrored in
+*allowing* a class of them (see the comment above `exclude_state_bucket` in
 `deployment/mise.toml`'s `grant` task). An exclude condition evaluates true — permission
 granted — for anything that is not literally that bucket, including every
 `discoveryengine.*` call, so it narrows storage access without the positive form's risk of
@@ -292,7 +306,7 @@ has not been checked against live GCP.
 grant the role to a test principal (`mise run //deployment:grant <test-principal>
 --role power-user`) and run `uv run python -m scripts.vertex_ai_list_datastores`
 against it. That command needs `discoveryengine.dataStores.list`, which only
-`tfaPowerUser` carries (`roles.tf:134`), so it only succeeds if the conditional
+`tfaPowerUser` carries, so it only succeeds if the conditional
 binding truly grants discoveryengine access — unlike `create-datastore-gcs --dry-run`
 (returns before any API call, `create_datastore_gcs.py:225-227`) or `vertex_ai_search`
 (needs only `discoveryengine.servingConfigs.search`, already unconditional in
@@ -332,29 +346,16 @@ with an expiry, and add a flag if the need becomes routine.
 
 ---
 
-## Groups: the intended end state, and the narrow reason for it
+## Groups: a possible later step
 
-`read_only_group` and `power_user_group` accept a `group:` principal and bind it
-when set. They default to `null`, and by default this module binds no humans at all.
+This module takes no principals, so nothing here binds a person or a group. If onboarding
+ever outgrows one grant per person, Google Groups are the option to look at. Granting a
+project role requires `resourcemanager.projects.setIamPolicy`, the permission that grants
+permissions, so today every onboarding is done by someone who could escalate to Owner. A
+group *owner* needs no GCP permissions to add a member. A group address is also not PII.
 
-The argument for adopting groups is **not** convenience — hand assignment is already one
-Discord ask. It is blast radius. Granting a project role requires
-`resourcemanager.projects.setIamPolicy`, the permission that grants permissions, so hand
-assignment means every onboarding is performed by someone who could escalate to Owner. A
-group *owner* needs no GCP permissions whatsoever. Groups decouple "can add a contributor"
-from "can take over the project."
-
-A group address is not PII, so setting these variables does not conflict with section 1.
-Create the groups at groups.google.com — a Workspace domain is not required, which matters
-because contributors use personal accounts — and set **Who can join** to *Only invited
-users*, since a joinable group holding `tfaPowerUser` is a self-service path into
-the project.
-
-Adoption is purely additive: create the group, populate it, set the variable, then remove
-the hand-made bindings.
-
-**OpenTofu cannot create the groups**, and this has been checked rather than assumed. No
-predefined GCP IAM role contains any `cloudidentity.*` permission at all — group
+**OpenTofu could not create such a group**, and this has been checked rather than assumed.
+No predefined GCP IAM role contains any `cloudidentity.*` permission at all — group
 administration is a Workspace admin role granted at `admin.google.com`, in a different
 administrative plane that no amount of `setIamPolicy` reaches. Nor can a GitHub team be an
 IAM principal for humans: Workforce Identity Federation needs an IdP that issues tokens for
@@ -367,13 +368,11 @@ people, and GitHub's OIDC issues them only to Actions workflows.
 | File | What it holds |
 |---|---|
 | `roles.tf` | the three custom roles, with the audit evidence for each permission in comments |
-| `bindings.tf` | the optional group bindings, and any listed admins |
 | `service_accounts.tf` | a note on the hand-made accounts still to import |
 | `removed.tf` | the reaper's resources, forgotten by OpenTofu but left in the project |
-| `variables.tf` | inputs, all optional except `project_id` |
+| `variables.tf` | the one input, `project_id`, which has a default |
 | `outputs.tf` | the role IDs |
 | `versions.tf` | provider pins and the GCS backend |
-| `terraform.tfvars.example` | copy to `terraform.tfvars`, which is gitignored and must stay so |
 
 `prevent_destroy` is set on the roles: a deleted custom role is recoverable for seven days
 and its `role_id` is blocked from reuse for thirty, so an accidental destroy is not
