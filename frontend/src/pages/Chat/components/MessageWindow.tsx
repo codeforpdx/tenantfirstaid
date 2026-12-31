@@ -7,16 +7,19 @@ import ExportMessagesButton from "./ExportMessagesButton";
 import InitializationForm from "./InitializationForm";
 import MessageAvatar from "./MessageAvatar";
 import FeedbackModal from "./FeedbackModal";
-import { useLocation } from "react-router-dom";
+import DeviceTypeControl from "../../../shared/components/DeviceTypeControl";
 import clsx from "clsx";
+import useHousingContext from "../../../hooks/useHousingContext";
 
 interface Props {
+  mode: "chat" | "letter";
   messages: ChatMessage[];
   addMessage: (
     args: Location,
   ) => Promise<ReadableStreamDefaultReader<Uint8Array> | undefined>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   isOngoing: boolean;
+  clearMessages: () => void;
 }
 
 /**
@@ -24,27 +27,27 @@ interface Props {
  * Shows the initialization form when no messages exist.
  */
 export default function MessageWindow({
+  mode,
   messages,
   addMessage,
   setMessages,
   isOngoing,
+  clearMessages,
 }: Props) {
   const [isLoading, setIsLoading] = useState(false);
   const [inputValue, setInputValue] = useState("");
   const [openFeedback, setOpenFeedback] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
-  const loc = useLocation();
+  const { handleFormReset } = useHousingContext();
 
-  // Hides the initial user prompt and AI letter response on the letter page
-  // (index 0 = user prompt, index 1 = AI letter generation).
-  const LETTER_PAGE_HIDDEN_MESSAGES = 2;
-  const displayedMessages = loc.pathname.startsWith("/letter")
-    ? messages.slice(LETTER_PAGE_HIDDEN_MESSAGES)
-    : messages;
+  // Hide the letter prompt and its initial generated response.
+  const displayedMessages = mode === "letter" ? messages.slice(2) : messages;
 
   const handleClearSession = () => {
-    window.location.reload();
+    handleFormReset();
+    setInputValue("");
+    clearMessages();
   };
 
   useEffect(() => {
@@ -125,8 +128,8 @@ export default function MessageWindow({
                   border border-red-medium hover:border-red-dark
                   hover:bg-red-light`}
                 onClick={handleClearSession}
-                aria-label="clear chat"
-                title="Clear Chat"
+                aria-label={`clear ${mode}`}
+                title={mode === "chat" ? "Clear Chat" : "Clear Letter"}
               >
                 Clear
               </button>
@@ -144,12 +147,14 @@ export default function MessageWindow({
               </button>
             </div>
           </>
-        ) : (
+        ) : mode === "chat" ? (
           <InitializationForm
             addMessage={addMessage}
             setMessages={setMessages}
+            setIsLoading={setIsLoading}
           />
-        )}
+        ) : null}
+        <DeviceTypeControl disabled={isLoading} />
       </div>
     </>
   );

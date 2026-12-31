@@ -12,13 +12,18 @@ interface Props {
     args: Location,
   ) => Promise<ReadableStreamDefaultReader<Uint8Array> | undefined>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  setIsLoading?: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 /**
  * Initial chat form for describing a housing issue.
  * The jurisdiction is set via the navbar location picker.
  */
-export default function InitializationForm({ addMessage, setMessages }: Props) {
+export default function InitializationForm({
+  addMessage,
+  setMessages,
+  setIsLoading,
+}: Props) {
   const {
     housingLocation,
     issueDescription,
@@ -43,6 +48,7 @@ export default function InitializationForm({ addMessage, setMessages }: Props) {
       addMessage,
       setMessages,
       housingLocation,
+      setIsLoading,
     });
   };
 
